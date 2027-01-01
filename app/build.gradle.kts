@@ -35,6 +35,23 @@ android {
     sourceSets.getByName("main").jniLibs.srcDir(tdlibOutput)
 }
 
+val verifyTdLibNativeLibraries by tasks.registering {
+    val phoneLibraries = listOf(
+        tdlibOutput.resolve("arm64-v8a/libtdjsonjava.so"),
+        tdlibOutput.resolve("armeabi-v7a/libtdjsonjava.so")
+    )
+    inputs.files(phoneLibraries)
+    doLast {
+        check(phoneLibraries.any { it.isFile }) {
+            "Missing TDLib native library for arm64-v8a/armeabi-v7a. Run scripts/build-android.sh before building the APK."
+        }
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(verifyTdLibNativeLibraries)
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.02.00"))
     implementation("androidx.activity:activity-compose:1.10.1")

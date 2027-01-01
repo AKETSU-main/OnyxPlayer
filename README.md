@@ -11,28 +11,20 @@ Private Android music player for the audio tracks on your own Telegram profile. 
 - Tracks are downloaded only when requested. TDLib stores files in the app cache and runs storage optimization with a 512 MiB size target and a 30-day cache age.
 - API credentials and the Telegram database encryption key are encrypted with Android Keystore. Telegram databases remain in app-private storage.
 
-## Build TDLib for Android
+## Build and install
 
-The TDLib C++/JNI binaries are not committed to this repository. Build them for the device/emulator ABIs before installing the app.
+TDLib's C++/JNI binaries are not committed. Build them and the APK on Linux/macOS, or in WSL on Windows. You need JDK 17, Bash, PHP, Perl, `gperf`, CMake, Ninja, and the usual C++ build tools.
 
-1. Initialize the official source submodule:
+From the repository root, run:
 
-   ```powershell
-   git submodule update --init --recursive
-   ```
+```bash
+./scripts/build-android.sh
+```
 
-2. On Windows, use WSL with the JDK, PHP, Perl, `gperf`, CMake, Ninja, and C++ build tools required by TDLib. In WSL, from `third_party/tdlib/example/android`, run the official Android build scripts:
+The script initializes the official TDLib submodule, installs Android command-line tools and SDK/NDK packages on first run, builds OpenSSL and TDLib, builds the debug APK, and verifies the native libraries are packaged. By default it builds `arm64-v8a` for modern phones and `x86_64` for emulators. Set `TDLIB_ANDROID_ABIS` to change the target ABIs, for example `TDLIB_ANDROID_ABIS=arm64-v8a ./scripts/build-android.sh`. You can set `ANDROID_SDK_ROOT` to use an existing SDK; it must include Android command-line tools, platforms 34 and 35, build-tools 35.0.0, CMake 3.22.1, and NDK 23.2.8568313.
 
-   ```bash
-   ./fetch-sdk.sh
-   ./build-openssl.sh
-   ./build-tdlib.sh '' '' '' '' JSONJava 26 'arm64-v8a x86_64'
-   ```
-
-   Adjust the ABI list for the target device. The generated `libtdjsonjava.so` files are placed under `third_party/tdlib/example/android/tdlib/libs`.
-
-3. Open the repository in Android Studio and build/install the `app` configuration, or run `gradlew.bat assembleDebug`.
+The APK is created at `app/build/outputs/apk/debug/app-debug.apk`. Install that file on the device. The first launch still requires your Telegram API ID/hash and account sign-in; enter credentials only in the app.
 
 Use Android Studio's bundled JDK 17 (or another JDK 17 installation) with the included Gradle wrapper.
 
-The first run asks for an API ID and API hash from [my.telegram.org](https://my.telegram.org), then signs in to your Telegram account. Enter those values only in the app; do not commit them to source control.
+The Android build is stopped if the `arm64-v8a` TDLib library is missing, preventing an APK that would fail at runtime on phones.
