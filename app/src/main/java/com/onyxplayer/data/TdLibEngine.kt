@@ -186,29 +186,29 @@ class TdLibEngine(context: Context) {
                 .put("@type", "getUserProfileAudios")
                 .put("user_id", profileUserId)
                 .put("offset", 0)
-                .put("limit", 100)
+                .put("limit", PROFILE_AUDIO_PAGE_SIZE)
         )
-        val total = result.getInt("total_count")
         val all = mutableListOf<JSONObject>()
         val firstPage = result.getJSONArray("audios")
         for (index in 0 until firstPage.length()) all += firstPage.getJSONObject(index)
 
         var offset = firstPage.length()
-        while (offset < total) {
+        var pageLength = firstPage.length()
+        while (pageLength == PROFILE_AUDIO_PAGE_SIZE) {
             val page = call(
                 JSONObject()
                     .put("@type", "getUserProfileAudios")
                     .put("user_id", profileUserId)
                     .put("offset", offset)
-                    .put("limit", 100)
+                    .put("limit", PROFILE_AUDIO_PAGE_SIZE)
             ).getJSONArray("audios")
-            if (page.length() == 0) break
             for (index in 0 until page.length()) all += page.getJSONObject(index)
             offset += page.length()
+            pageLength = page.length()
         }
         val parsedTracks = all.mapNotNull(::toAudioTrack)
         _tracks.value = parsedTracks
-        _profileAudioLoadResult.value = ProfileAudioLoadResult(total, parsedTracks.size)
+        _profileAudioLoadResult.value = ProfileAudioLoadResult(all.size, parsedTracks.size)
         _state.value = TelegramState.Ready(profileName)
         requestCovers(_tracks.value)
     }
@@ -408,7 +408,7 @@ class TdLibEngine(context: Context) {
     }
 
     private fun toAudioTrack(audio: JSONObject): AudioTrack? {
-        val file = audio.optJSONObject("audio")?.optJSONObject("file") ?: return null
+        val file = audio.optJSONObject("audio") ?: return null
         val fileId = file.optInt("id", -1)
         if (fileId < 0) return null
         val remoteId = file.optJSONObject("remote")?.optString("id").orEmpty()
@@ -477,6 +477,7 @@ class TdLibEngine(context: Context) {
 
     companion object {
         const val DEFAULT_AUDIO_CACHE_BYTES = 512L * 1024L * 1024L
+        private const val PROFILE_AUDIO_PAGE_SIZE = 100
         private const val CACHE_TTL_SECONDS = 30 * 24 * 60 * 60
         private const val CACHE_IMMUNITY_SECONDS = 5 * 60
     }

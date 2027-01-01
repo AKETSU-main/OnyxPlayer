@@ -563,16 +563,16 @@ private fun LibraryScreen(
                 if (tab == LibraryTab.Music && profileAudioLoadResult != null) {
                     val loadResult = profileAudioLoadResult
                     val resultText = when {
-                        loadResult.totalCount == 0 ->
+                        loadResult.returnedCount == 0 ->
                             "Telegram сообщил: в музыке профиля нет аудио. Треки из чатов и «Избранного» здесь не отображаются."
-                        loadResult.parsedCount < loadResult.totalCount ->
-                            "Telegram вернул ${loadResult.totalCount} аудио, приложение распознало ${loadResult.parsedCount}. Обновите список; если сообщение повторится, это ошибка разбора ответа."
+                        loadResult.parsedCount < loadResult.returnedCount ->
+                            "В список музыки профиля Telegram получено ${loadResult.returnedCount} аудио, приложение распознало ${loadResult.parsedCount}. Обновите список; если сообщение повторится, это ошибка разбора ответа."
                         else ->
-                            "Загружено из Telegram: ${loadResult.parsedCount} из ${loadResult.totalCount} аудио профиля."
+                            "Загружено из музыки профиля Telegram: ${loadResult.parsedCount} треков."
                     }
                     Text(
                         resultText,
-                        color = if (loadResult.parsedCount < loadResult.totalCount) {
+                        color = if (loadResult.parsedCount < loadResult.returnedCount) {
                             Color(0xFFFFB4AB)
                         } else {
                             Muted
@@ -585,10 +585,10 @@ private fun LibraryScreen(
                 if (visibleTracks.isEmpty()) {
                     EmptyMessage(
                         if (tracks.isEmpty() && tab == LibraryTab.Music &&
-                            profileAudioLoadResult?.totalCount == 0
+                            profileAudioLoadResult?.returnedCount == 0
                         ) "В профиле пока нет музыки" else "Здесь пока пусто",
                         if (tracks.isEmpty() && tab == LibraryTab.Music &&
-                            profileAudioLoadResult?.totalCount == 0
+                            profileAudioLoadResult?.returnedCount == 0
                         ) "Добавь аудио в раздел музыки профиля Telegram и обнови список. Музыка из чатов и «Избранного» сюда не входит."
                         else "Попробуй изменить поиск или добавь треки."
                     )

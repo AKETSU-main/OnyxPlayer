@@ -19,7 +19,7 @@ data class AudioTrack(
 }
 
 data class ProfileAudioLoadResult(
-    val totalCount: Int,
+    val returnedCount: Int,
     val parsedCount: Int
 )
 

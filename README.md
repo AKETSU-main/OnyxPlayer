@@ -5,7 +5,7 @@ Private Android music player for the audio tracks on your own Telegram profile. 
 ## Features in this first version
 
 - Telegram sign-in with API ID/hash, phone verification code, and optional two-step password.
-- Reads the account's profile music with TDLib `getUserProfileAudios`.
+- Reads music only from the signed-in account's profile with TDLib `getUserProfileAudios`; it does not query chats, Saved Messages, or global audio search.
 - Material 3 dark interface, search, sorting, favorites, and local playlists.
 - Background playback through Android Media3, with shuffle support.
 - Tracks are downloaded only when requested. TDLib stores files in the app cache and runs storage optimization with a 512 MiB size target and a 30-day cache age.
