@@ -94,6 +94,7 @@ import coil.compose.AsyncImage
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import com.onyxplayer.data.AudioTrack
+import com.onyxplayer.data.ProfileAudioLoadResult
 import com.onyxplayer.data.TdLibEngine
 import com.onyxplayer.data.TelegramState
 import com.onyxplayer.playback.PlayerService
@@ -162,6 +163,7 @@ private fun OnyxApp(app: OnyxPlayerApplication, controller: MediaController?) {
     val telegramState by app.telegram.state.collectAsState()
     val backgroundError by app.telegram.backgroundError.collectAsState()
     val tracks by app.telegram.tracks.collectAsState()
+    val profileAudioLoadResult by app.telegram.profileAudioLoadResult.collectAsState()
     val scope = rememberCoroutineScope()
     var actionError by remember { mutableStateOf<String?>(null) }
 
@@ -186,6 +188,7 @@ private fun OnyxApp(app: OnyxPlayerApplication, controller: MediaController?) {
         LibraryScreen(
             app = app,
             tracks = tracks,
+            profileAudioLoadResult = profileAudioLoadResult,
             name = (telegramState as TelegramState.Ready).name,
             controller = controller,
             actionError = actionError,
@@ -342,6 +345,7 @@ private enum class TrackSort(val label: String) { Title("Название"), Art
 private fun LibraryScreen(
     app: OnyxPlayerApplication,
     tracks: List<AudioTrack>,
+    profileAudioLoadResult: ProfileAudioLoadResult?,
     name: String,
     controller: MediaController?,
     actionError: String?,
@@ -556,10 +560,37 @@ private fun LibraryScreen(
                     }
                 }
 
+                if (tab == LibraryTab.Music && profileAudioLoadResult != null) {
+                    val loadResult = profileAudioLoadResult
+                    val resultText = when {
+                        loadResult.totalCount == 0 ->
+                            "Telegram сообщил: в музыке профиля нет аудио. Треки из чатов и «Избранного» здесь не отображаются."
+                        loadResult.parsedCount < loadResult.totalCount ->
+                            "Telegram вернул ${loadResult.totalCount} аудио, приложение распознало ${loadResult.parsedCount}. Обновите список; если сообщение повторится, это ошибка разбора ответа."
+                        else ->
+                            "Загружено из Telegram: ${loadResult.parsedCount} из ${loadResult.totalCount} аудио профиля."
+                    }
+                    Text(
+                        resultText,
+                        color = if (loadResult.parsedCount < loadResult.totalCount) {
+                            Color(0xFFFFB4AB)
+                        } else {
+                            Muted
+                        },
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                }
+
                 if (visibleTracks.isEmpty()) {
                     EmptyMessage(
-                        if (tracks.isEmpty() && tab == LibraryTab.Music) "В профиле пока нет музыки" else "Здесь пока пусто",
-                        if (tracks.isEmpty() && tab == LibraryTab.Music) "Добавь аудиотреки в раздел музыки своего профиля Telegram и обнови список." else "Попробуй изменить поиск или добавь треки."
+                        if (tracks.isEmpty() && tab == LibraryTab.Music &&
+                            profileAudioLoadResult?.totalCount == 0
+                        ) "В профиле пока нет музыки" else "Здесь пока пусто",
+                        if (tracks.isEmpty() && tab == LibraryTab.Music &&
+                            profileAudioLoadResult?.totalCount == 0
+                        ) "Добавь аудио в раздел музыки профиля Telegram и обнови список. Музыка из чатов и «Избранного» сюда не входит."
+                        else "Попробуй изменить поиск или добавь треки."
                     )
                 } else {
                     LazyColumn(

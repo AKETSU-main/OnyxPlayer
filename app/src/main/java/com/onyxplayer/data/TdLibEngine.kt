@@ -47,6 +47,9 @@ class TdLibEngine(context: Context) {
     private val _tracks = MutableStateFlow<List<AudioTrack>>(emptyList())
     val tracks: StateFlow<List<AudioTrack>> = _tracks.asStateFlow()
 
+    private val _profileAudioLoadResult = MutableStateFlow<ProfileAudioLoadResult?>(null)
+    val profileAudioLoadResult: StateFlow<ProfileAudioLoadResult?> = _profileAudioLoadResult.asStateFlow()
+
     @Volatile
     private var clientId = 0
 
@@ -174,6 +177,7 @@ class TdLibEngine(context: Context) {
 
     suspend fun refreshProfileMusic() {
         check(profileUserId > 0) { "Telegram profile is not ready" }
+        _profileAudioLoadResult.value = null
         if (_state.value !is TelegramState.Ready) {
             _state.value = TelegramState.LoadingProfile
         }
@@ -184,9 +188,9 @@ class TdLibEngine(context: Context) {
                 .put("offset", 0)
                 .put("limit", 100)
         )
-        val total = result.optInt("total_count", 0)
+        val total = result.getInt("total_count")
         val all = mutableListOf<JSONObject>()
-        val firstPage = result.optJSONArray("audios") ?: JSONArray()
+        val firstPage = result.getJSONArray("audios")
         for (index in 0 until firstPage.length()) all += firstPage.getJSONObject(index)
 
         var offset = firstPage.length()
@@ -197,12 +201,14 @@ class TdLibEngine(context: Context) {
                     .put("user_id", profileUserId)
                     .put("offset", offset)
                     .put("limit", 100)
-            ).optJSONArray("audios") ?: JSONArray()
+            ).getJSONArray("audios")
             if (page.length() == 0) break
             for (index in 0 until page.length()) all += page.getJSONObject(index)
             offset += page.length()
         }
-        _tracks.value = all.mapNotNull(::toAudioTrack)
+        val parsedTracks = all.mapNotNull(::toAudioTrack)
+        _tracks.value = parsedTracks
+        _profileAudioLoadResult.value = ProfileAudioLoadResult(total, parsedTracks.size)
         _state.value = TelegramState.Ready(profileName)
         requestCovers(_tracks.value)
     }

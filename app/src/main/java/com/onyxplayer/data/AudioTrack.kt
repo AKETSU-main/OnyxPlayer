@@ -18,6 +18,11 @@ data class AudioTrack(
         get() = artist.ifBlank { "Неизвестный исполнитель" }
 }
 
+data class ProfileAudioLoadResult(
+    val totalCount: Int,
+    val parsedCount: Int
+)
+
 sealed interface TelegramState {
     data object Checking : TelegramState
     data object NativeLibraryMissing : TelegramState
