@@ -1,0 +1,63 @@
+package com.onyxplayer.data
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+class SecretStore(context: Context) {
+    private val preferences = context.getSharedPreferences("encrypted_secrets", Context.MODE_PRIVATE)
+    private val keyAlias = "onyx-player-secrets-v1"
+
+    fun get(name: String): String? {
+        val encoded = preferences.getString(name, null) ?: return null
+        val parts = encoded.split(':', limit = 2)
+        require(parts.size == 2) { "Encrypted preference is malformed: $name" }
+        val iv = Base64.decode(parts[0], Base64.NO_WRAP)
+        val ciphertext = Base64.decode(parts[1], Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+    }
+
+    fun put(name: String, value: String) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        val ciphertext = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        val encoded = "${Base64.encodeToString(cipher.iv, Base64.NO_WRAP)}:${
+            Base64.encodeToString(ciphertext, Base64.NO_WRAP)
+        }"
+        check(preferences.edit().putString(name, encoded).commit()) {
+            "Unable to persist encrypted preference: $name"
+        }
+    }
+
+    fun remove(name: String) {
+        check(preferences.edit().remove(name).commit()) {
+            "Unable to remove encrypted preference: $name"
+        }
+    }
+
+    private fun getOrCreateKey(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (keyStore.getKey(keyAlias, null) as? SecretKey)?.let { return it }
+
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                keyAlias,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        return generator.generateKey()
+    }
+}

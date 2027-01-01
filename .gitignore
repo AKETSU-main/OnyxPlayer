@@ -1,0 +1,6 @@
+.gradle/
+local.properties
+**/build/
+third_party/tdlib/example/android/tdlib/
+third_party/tdlib/example/android/build-*/
+third_party/tdlib/example/android/third-party/

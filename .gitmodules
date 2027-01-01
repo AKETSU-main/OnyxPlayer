@@ -1,0 +1,4 @@
+[submodule "third_party/tdlib"]
+	path = third_party/tdlib
+	url = https://github.com/tdlib/td.git
+	shallow = true
