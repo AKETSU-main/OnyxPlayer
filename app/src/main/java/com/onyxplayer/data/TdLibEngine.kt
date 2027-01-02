@@ -408,7 +408,10 @@ class TdLibEngine(context: Context) {
         profileName = displayName.ifBlank { "Telegram" }
         val avatarFile = user.optJSONObject("profile_photo")
             ?.optJSONObject("small")
-            ?.let { photo -> photo.optJSONObject("photo") ?: photo.optJSONObject("file") }
+            ?.let { small ->
+                if (small.has("local") || small.has("id")) small
+                else small.optJSONObject("photo") ?: small.optJSONObject("file")
+            }
         val avatarId = avatarFile?.optInt("id")?.takeIf { it > 0 }
         val avatarLocal = avatarFile?.optJSONObject("local")
         val tdlibPath = if (avatarLocal?.optBoolean("is_downloading_completed") == true) {
