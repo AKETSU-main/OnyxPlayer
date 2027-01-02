@@ -211,7 +211,21 @@ class TdLibEngine(context: Context) {
             offset += page.length()
             pageLength = page.length()
         }
-        val parsedTracks = all.mapNotNull(::toAudioTrack)
+        val cachedCovers = _tracks.value.mapNotNull { track ->
+            track.coverFileId?.let { fileId ->
+                track.coverPath
+                    ?.takeIf { File(it).isFile }
+                    ?.let { fileId to it }
+            }
+        }.toMap()
+        val parsedTracks = all.mapNotNull(::toAudioTrack).map { track ->
+            val cachedPath = track.coverFileId?.let(cachedCovers::get)
+            if (track.coverPath == null && cachedPath != null) {
+                track.copy(coverPath = cachedPath)
+            } else {
+                track
+            }
+        }
         _tracks.value = parsedTracks
         _profileAudioLoadResult.value = ProfileAudioLoadResult(all.size, parsedTracks.size)
         _state.value = TelegramState.Ready(profileName)
@@ -393,7 +407,9 @@ class TdLibEngine(context: Context) {
     }
 
     private suspend fun requestCovers(tracks: List<AudioTrack>) {
-        tracks.mapNotNull(AudioTrack::coverFileId).distinct().forEach { fileId ->
+        tracks.filterNot { track ->
+            track.coverPath?.let(::File)?.isFile == true
+        }.mapNotNull(AudioTrack::coverFileId).distinct().forEach { fileId ->
             send(
                 JSONObject()
                     .put("@type", "downloadFile")
@@ -425,7 +441,7 @@ class TdLibEngine(context: Context) {
                     }
                     track.copy(localPath = path, downloadProgress = progress)
                 }
-                track.coverFileId == id -> track.copy(coverPath = path)
+                track.coverFileId == id -> track.copy(coverPath = path ?: track.coverPath)
                 else -> track
             }
         }
@@ -447,10 +463,12 @@ class TdLibEngine(context: Context) {
         val fileId = file.optInt("id", -1)
         if (fileId < 0) return null
         val remoteId = file.optJSONObject("remote")?.optString("id").orEmpty()
-        val coverFileId = audio.optJSONObject("album_cover_thumbnail")
-            ?.optJSONObject("file")
-            ?.optInt("id")
-            ?.takeIf { it > 0 }
+        val coverFile = audio.optJSONObject("album_cover_thumbnail")?.optJSONObject("file")
+        val coverFileId = coverFile?.optInt("id")?.takeIf { it > 0 }
+        val coverLocal = coverFile?.optJSONObject("local")
+        val coverPath = coverLocal?.optString("path")
+            ?.takeIf { coverLocal.optBoolean("is_downloading_completed") && it.isNotBlank() }
+            ?.takeIf { File(it).isFile }
         val local = file.optJSONObject("local")
         val path = local?.optString("path")
             ?.takeIf { local.optBoolean("is_downloading_completed") && it.isNotBlank() }
@@ -462,7 +480,7 @@ class TdLibEngine(context: Context) {
             durationSeconds = audio.optInt("duration"),
             localPath = path,
             coverFileId = coverFileId,
-            coverPath = null,
+            coverPath = coverPath,
             downloadProgress = if (path == null) 0 else 100
         )
     }
