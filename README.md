@@ -1,30 +1,54 @@
 # Onyx Player
 
-Private Android music player for the audio tracks on your own Telegram profile. The app uses the official TDLib client directly on the device; it does not use a bot token, backend server, or scan your chats.
+Приватный Android-плеер для музыки, которая загружена в ваш собственный профиль Telegram. Приложение работает с официальной библиотекой TDLib прямо на устройстве: не использует токен бота, не требует backend-сервера и не сканирует чаты.
 
-## Features in this first version
+## Возможности
 
-- Telegram sign-in with API ID/hash, phone verification code, and optional two-step password.
-- Reads music only from the signed-in account's profile with TDLib `getUserProfileAudios`; it does not query chats, Saved Messages, or global audio search.
-- Material 3 dark interface, search, sorting, favorites, and local playlists.
-- Background playback through Android Media3, with shuffle support.
-- Tracks are downloaded only when requested. TDLib stores files in the app cache and runs storage optimization with a 512 MiB size target and a 30-day cache age.
-- API credentials and the Telegram database encryption key are encrypted with Android Keystore. Telegram databases remain in app-private storage.
+- **Вход через Telegram**: API ID/hash, код подтверждения с телефона и (при необходимости) пароль двухэтапной аутентификации.
+- **Только ваш профиль**: треки читаются через TDLib `getUserProfileAudios` — приложение не обращается к чатам, «Избранному» и глобальному поиску аудио.
+- **Два стиля интерфейса** (переключаются в разделе «Настройки», выбор сохраняется между запусками):
+  - **Стандартный** — классический тёмный дизайн Material 3.
+  - **Modern Tiling WM** — тайловая стилистика в духе Hyprland / Wayland: waybar с вкладками, тайлы с рамками, моноширинные подписи, fastfetch-блок в профиле.
+- **Единый акцентный цвет** — один и тот же лавандовый акцент (`#B8C7FF`) в обоих стилях для кнопок, активных индикаторов, прогресс-бара и подсветки.
+- **Экран «Сейчас играет»** — полноэкранный плеер с большой обложкой; в тайловом стиле оформлен как отдельный тайл с обложкой и тайл управления с моноширинными таймерами.
+- **Профиль** — баннер, аватар, статистика медиатеки и системная информация; без плейлистов.
+- **Музыкальная библиотека** — поиск, сортировка, избранное, перемешивание (shuffle).
+- **Фоновое воспроизведение** через Android Media3.
+- **Локальное скачивание** — треки загружаются только по запросу; TDLib хранит файлы в кэше приложения и выполняет оптимизацию хранилища (цель — 512 МиБ, срок жизни кэша — 30 дней).
+- **Мягкие анимации** в тайловом стиле: плавная смена вкладок и обложек, анимированные подсветка, прогресс-бар и рамки.
+- **Безопасность**: API-ключи и ключ шифрования базы Telegram хранятся в Android Keystore; базы Telegram остаются в приватном хранилище приложения.
 
-## Build and install
+## Сборка и установка
 
-TDLib's C++/JNI binaries are not committed. Build them and the APK on Linux/macOS, or in WSL on Windows. You need JDK 17, Bash, PHP, Perl, `gperf`, CMake, Ninja, and the usual C++ build tools.
+Нативные библиотеки TDLib (C++/JNI) не хранятся в репозитории. Собирать их и APK нужно на Linux/macOS или в WSL под Windows. Понадобятся JDK 17, Bash, PHP, Perl, `gperf`, CMake, Ninja и обычный набор инструментов для сборки C++.
 
-From the repository root, run:
+Из корня репозитория выполните:
 
 ```bash
 ./scripts/build-android.sh
 ```
 
-The script initializes the official TDLib submodule, installs Android command-line tools and SDK/NDK packages on first run, builds OpenSSL and TDLib, builds the debug APK, and verifies the native libraries are packaged. By default it builds `arm64-v8a` for modern phones and `x86_64` for emulators. Set `TDLIB_ANDROID_ABIS` to change the target ABIs, for example `TDLIB_ANDROID_ABIS=arm64-v8a ./scripts/build-android.sh`. You can set `ANDROID_SDK_ROOT` to use an existing SDK; it must include Android command-line tools, platforms 34 and 35, build-tools 35.0.0, CMake 3.22.1, and NDK 23.2.8568313.
+Скрипт инициализирует официальный сабмодуль TDLib, при первом запуске ставит Android command-line tools и пакеты SDK/NDK, собирает OpenSSL и TDLib, собирает debug-APK и проверяет, что нативные библиотеки попали в пакет. По умолчанию собираются `arm64-v8a` для современных телефонов и `x86_64` для эмуляторов. Чтобы изменить список ABI, задайте `TDLIB_ANDROID_ABIS`, например `TDLIB_ANDROID_ABIS=arm64-v8a ./scripts/build-android.sh`. Можно указать существующий SDK через `ANDROID_SDK_ROOT`; в нём должны быть Android command-line tools, платформы 34 и 35, build-tools 35.0.0, CMake 3.22.1 и NDK 23.2.8568313.
 
-The APK is created at `app/build/outputs/apk/debug/app-debug.apk`. Install that file on the device. The first launch still requires your Telegram API ID/hash and account sign-in; enter credentials only in the app.
+APK создаётся в `app/build/outputs/apk/debug/app-debug.apk`. Установите этот файл на устройство. При первом запуске всё ещё понадобятся ваши Telegram API ID/hash и вход в аккаунт — вводите данные только в самом приложении.
 
-Use Android Studio's bundled JDK 17 (or another JDK 17 installation) with the included Gradle wrapper.
+В Android Studio используйте встроенный JDK 17 (или другую установку JDK 17) вместе с входящей в проект обёрткой Gradle.
 
-The Android build is stopped if the `arm64-v8a` TDLib library is missing, preventing an APK that would fail at runtime on phones.
+Сборка на Android останавливается, если нативная библиотека TDLib для `arm64-v8a` отсутствует, — так приложение не соберётся в APK, который упадёт на телефоне при запуске.
+
+## CI и APK
+
+GitHub Actions workflow **Android build** (`.github/workflows/android-build.yml`) автоматически собирает TDLib и debug-APK при пуше в ветки `dev` и `main`, а также по ручному запуску (`workflow_dispatch`). Готовый APK публикуется артефактом `onyx-player-debug`:
+
+```
+gh run download <run-id> -R AKETSU-main/OnyxPlayer -n onyx-player-debug
+```
+
+## Технологии
+
+- Kotlin, Jetpack Compose, Material 3
+- TDLib (нативно, через JNI)
+- Android Media3 (ExoPlayer)
+- Coil (загрузка обложек)
+- Android Keystore для хранения секретов
+- minSdk 26, targetSdk 35, applicationId `com.onyxplayer`
