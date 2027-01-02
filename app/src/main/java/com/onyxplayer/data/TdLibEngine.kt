@@ -52,6 +52,9 @@ class TdLibEngine(context: Context) {
     private val _profileAudioLoadResult = MutableStateFlow<ProfileAudioLoadResult?>(null)
     val profileAudioLoadResult: StateFlow<ProfileAudioLoadResult?> = _profileAudioLoadResult.asStateFlow()
 
+    private val _profile = MutableStateFlow(ProfileInfo())
+    val profile: StateFlow<ProfileInfo> = _profile.asStateFlow()
+
     @Volatile
     private var clientId = 0
 
@@ -402,6 +405,33 @@ class TdLibEngine(context: Context) {
         val lastName = user.optString("last_name")
         val displayName = listOf(firstName, lastName).filter(String::isNotBlank).joinToString(" ")
         profileName = displayName.ifBlank { "Telegram" }
+        val avatarFile = user.optJSONObject("profile_photo")
+            ?.optJSONObject("small")
+            ?.optJSONObject("file")
+        val avatarId = avatarFile?.optInt("id")?.takeIf { it > 0 }
+        val avatarLocal = avatarFile?.optJSONObject("local")
+        val avatarPath = if (avatarLocal?.optBoolean("is_downloading_completed") == true) {
+            avatarLocal.optString("path").takeIf(String::isNotBlank)
+        } else {
+            null
+        }
+        _profile.value = ProfileInfo(
+            name = profileName,
+            username = user.optString("username"),
+            avatarFileId = avatarId,
+            avatarPath = avatarPath
+        )
+        if (avatarId != null && avatarPath == null) {
+            send(
+                JSONObject()
+                    .put("@type", "downloadFile")
+                    .put("file_id", avatarId)
+                    .put("priority", 32)
+                    .put("offset", 0)
+                    .put("limit", 0)
+                    .put("synchronous", false)
+            )
+        }
         _state.value = TelegramState.LoadingProfile
         refreshProfileMusic()
     }
@@ -427,6 +457,9 @@ class TdLibEngine(context: Context) {
         if (id < 0) return
         val local = file.optJSONObject("local") ?: return
         val path = local.optString("path").takeIf { local.optBoolean("is_downloading_completed") && it.isNotBlank() }
+        if (id == _profile.value.avatarFileId && path != null && _profile.value.avatarPath != path) {
+            _profile.value = _profile.value.copy(avatarPath = path)
+        }
         var completedAudio = false
         _tracks.value = _tracks.value.map { track ->
             when {

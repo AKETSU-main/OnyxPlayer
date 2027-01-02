@@ -23,6 +23,13 @@ data class ProfileAudioLoadResult(
     val parsedCount: Int
 )
 
+data class ProfileInfo(
+    val name: String = "Telegram",
+    val username: String = "",
+    val avatarFileId: Int? = null,
+    val avatarPath: String? = null
+)
+
 sealed interface TelegramState {
     data object Checking : TelegramState
     data object NativeLibraryMissing : TelegramState

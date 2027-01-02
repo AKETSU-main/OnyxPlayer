@@ -4,7 +4,9 @@ import android.content.ComponentName
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -34,9 +37,12 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Repeat
@@ -84,8 +90,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -102,11 +108,15 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import com.onyxplayer.data.AudioTrack
 import com.onyxplayer.data.ProfileAudioLoadResult
+import com.onyxplayer.data.ProfileBanner
+import com.onyxplayer.data.ProfileInfo
 import com.onyxplayer.data.TdLibEngine
 import com.onyxplayer.data.TelegramState
 import com.onyxplayer.playback.PlayerService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 private val Ink = Color(0xFF111318)
@@ -344,7 +354,7 @@ private fun PrimaryAction(label: String, onClick: () -> Unit) {
     }
 }
 
-private enum class LibraryTab { Music, Favorites, Playlists }
+private enum class LibraryTab { Music, Favorites, Playlists, Profile }
 private enum class TrackSort(val label: String) { Title("Название"), Artist("Исполнитель"), Duration("Длительность") }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -361,6 +371,7 @@ private fun LibraryScreen(
     setActionError: (String?) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val profile by app.telegram.profile.collectAsState()
     var tab by remember { mutableStateOf(LibraryTab.Music) }
     var query by remember { mutableStateOf("") }
     var sort by remember { mutableStateOf(TrackSort.Title) }
@@ -387,6 +398,7 @@ private fun LibraryScreen(
                 val ids = playlists[name].orEmpty().toSet()
                 tracks.filter { it.fileId in ids }
             } ?: emptyList()
+            LibraryTab.Profile -> emptyList()
         }
         source.filter {
             query.isBlank() || it.title.contains(query, true) || it.artist.contains(query, true)
@@ -437,6 +449,12 @@ private fun LibraryScreen(
                         icon = { Icon(Icons.Filled.PlaylistPlay, null) },
                         label = { Text("Плейлисты") }
                     )
+                    NavigationBarItem(
+                        selected = tab == LibraryTab.Profile,
+                        onClick = { tab = LibraryTab.Profile; selectedPlaylist = null },
+                        icon = { Icon(Icons.Filled.Person, null) },
+                        label = { Text("Профиль") }
+                    )
                 }
             }
         }
@@ -458,6 +476,7 @@ private fun LibraryScreen(
                             LibraryTab.Music -> "Музыка профиля"
                             LibraryTab.Favorites -> "Избранное"
                             LibraryTab.Playlists -> "Твои плейлисты"
+                            LibraryTab.Profile -> "Профиль"
                         },
                         fontSize = 27.sp,
                         fontWeight = FontWeight.Bold
@@ -483,7 +502,19 @@ private fun LibraryScreen(
                 }
             }
 
-            if (tab == LibraryTab.Playlists && selectedPlaylist == null) {
+            if (tab == LibraryTab.Profile) {
+                ProfileContent(
+                    app = app,
+                    profile = profile,
+                    tracks = tracks,
+                    playlists = playlists,
+                    onOpenPlaylist = { playlist ->
+                        selectedPlaylist = playlist
+                        tab = LibraryTab.Playlists
+                    },
+                    setActionError = setActionError
+                )
+            } else if (tab == LibraryTab.Playlists && selectedPlaylist == null) {
                 if (playlists.isEmpty()) {
                     EmptyMessage("Плейлистов пока нет", "Создай плейлист и добавляй в него треки из библиотеки.")
                 } else {
@@ -1048,6 +1079,209 @@ private fun PlayerBar(controller: MediaController?, onOpenNowPlaying: () -> Unit
                 onValueChangeFinished = { controller.seekTo(position); dragging = false },
                 valueRange = 0f..duration.toFloat()
             )
+        }
+    }
+}
+
+private val BannerColors = listOf(
+    0xFF2A3245, 0xFF3A4A7A, 0xFF4A3A6A, 0xFF2E5A5A, 0xFF6A3E4E, 0xFF805A2E
+).map { it.toInt() }
+
+@Composable
+private fun ProfileContent(
+    app: OnyxPlayerApplication,
+    profile: ProfileInfo,
+    tracks: List<AudioTrack>,
+    playlists: Map<String, List<Int>>,
+    onOpenPlaylist: (String) -> Unit,
+    setActionError: (String?) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var banner by remember { mutableStateOf(app.library.profileBanner()) }
+    var bannerDialog by remember { mutableStateOf(false) }
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                setActionError(null)
+                try {
+                    banner = withContext(Dispatchers.IO) {
+                        val stream = app.contentResolver.openInputStream(uri)
+                            ?: error("Не удалось открыть изображение")
+                        stream.use { app.library.saveBannerImage(it) }
+                    }
+                } catch (error: Exception) {
+                    setActionError(error.message ?: "Не удалось сохранить баннер")
+                }
+            }
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 16.dp)
+    ) {
+        Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(24.dp))) {
+            when (val current = banner) {
+                is ProfileBanner.Image -> AsyncImage(
+                    model = Uri.fromFile(File(current.path)),
+                    contentDescription = "Баннер профиля",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                is ProfileBanner.Color -> Box(
+                    Modifier.fillMaxSize().background(Color(current.argb))
+                )
+            }
+            TextButton(
+                onClick = { bannerDialog = true },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
+            ) {
+                Icon(Icons.Filled.Image, null)
+                Spacer(Modifier.width(6.dp))
+                Text("Баннер")
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().padding(top = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier.size(76.dp).clip(CircleShape).background(SurfaceRaised),
+                contentAlignment = Alignment.Center
+            ) {
+                val avatarPath = profile.avatarPath
+                if (avatarPath != null && File(avatarPath).isFile) {
+                    AsyncImage(
+                        model = Uri.fromFile(File(avatarPath)),
+                        contentDescription = "Аватар профиля",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().clip(CircleShape)
+                    )
+                } else {
+                    Icon(Icons.Filled.Person, null, tint = Lavender, modifier = Modifier.size(40.dp))
+                }
+            }
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text(
+                    profile.name,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (profile.username.isNotBlank()) {
+                    Text("@${profile.username}", color = Muted, fontSize = 14.sp)
+                }
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().padding(top = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ProfileStat("Треков в профиле", tracks.size.toString(), Modifier.weight(1f))
+            ProfileStat("Плейлистов", playlists.size.toString(), Modifier.weight(1f))
+        }
+
+        Text(
+            "Мои плейлисты",
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 18.sp,
+            modifier = Modifier.padding(top = 20.dp, bottom = 8.dp)
+        )
+        if (playlists.isEmpty()) {
+            Text(
+                "Плейлистов пока нет. Создай их во вкладке «Плейлисты».",
+                color = Muted,
+                fontSize = 13.sp
+            )
+        } else {
+            playlists.forEach { (name, entries) ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                        .clickable { onOpenPlaylist(name) },
+                    colors = CardDefaults.cardColors(containerColor = SurfaceDark)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.PlaylistPlay, null, tint = Lavender)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                name,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text("${entries.size} треков", color = Muted, fontSize = 13.sp)
+                        }
+                        Icon(Icons.Filled.ChevronRight, null, tint = Muted)
+                    }
+                }
+            }
+        }
+    }
+
+    if (bannerDialog) {
+        AlertDialog(
+            onDismissRequest = { bannerDialog = false },
+            title = { Text("Баннер профиля") },
+            text = {
+                Column {
+                    Text("Цвет баннера", color = Muted, fontSize = 13.sp)
+                    Row(
+                        Modifier.padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BannerColors.forEach { argb ->
+                            Box(
+                                Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(argb))
+                                    .clickable {
+                                        banner = app.library.setBannerColor(argb)
+                                        bannerDialog = false
+                                    }
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            bannerDialog = false
+                            pickImage.launch("image/*")
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
+                    ) {
+                        Icon(Icons.Filled.Image, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Выбрать из галереи")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { bannerDialog = false }) { Text("Закрыть") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ProfileStat(label: String, value: String, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = SurfaceDark)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            Text(value, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Lavender)
+            Text(label, color = Muted, fontSize = 12.sp)
         }
     }
 }

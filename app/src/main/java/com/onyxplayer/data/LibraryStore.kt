@@ -3,9 +3,49 @@ package com.onyxplayer.data
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.InputStream
+
+sealed interface ProfileBanner {
+    data class Image(val path: String) : ProfileBanner
+    data class Color(val argb: Int) : ProfileBanner
+}
 
 class LibraryStore(context: Context) {
     private val preferences = context.getSharedPreferences("music_library", Context.MODE_PRIVATE)
+    private val filesDir = context.applicationContext.filesDir
+
+    @Synchronized
+    fun profileBanner(): ProfileBanner {
+        val path = preferences.getString("banner_image", null)
+        if (path != null && File(path).isFile) return ProfileBanner.Image(path)
+        return ProfileBanner.Color(preferences.getInt("banner_color", DEFAULT_BANNER_COLOR))
+    }
+
+    @Synchronized
+    fun setBannerColor(argb: Int): ProfileBanner {
+        File(filesDir, "profile_banner").delete()
+        check(
+            preferences.edit()
+                .putInt("banner_color", argb)
+                .remove("banner_image")
+                .commit()
+        ) { "Unable to persist banner color" }
+        return ProfileBanner.Color(argb)
+    }
+
+    @Synchronized
+    fun saveBannerImage(input: InputStream): ProfileBanner {
+        val file = File(filesDir, "profile_banner")
+        val temp = File(filesDir, "profile_banner.tmp")
+        temp.outputStream().use { output -> input.copyTo(output) }
+        if (file.exists()) file.delete()
+        check(temp.renameTo(file)) { "Unable to persist banner image" }
+        check(preferences.edit().putString("banner_image", file.absolutePath).commit()) {
+            "Unable to persist banner image"
+        }
+        return ProfileBanner.Image(file.absolutePath)
+    }
 
     @Synchronized
     fun favorites(): Set<Int> =
@@ -104,5 +144,9 @@ class LibraryStore(context: Context) {
         check(preferences.edit().putString("playlists", json.toString()).commit()) {
             "Unable to persist playlists"
         }
+    }
+
+    companion object {
+        val DEFAULT_BANNER_COLOR: Int = 0xFF2A3245.toInt()
     }
 }
