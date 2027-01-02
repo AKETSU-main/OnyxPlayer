@@ -3,7 +3,7 @@ name: Android build
 on:
   push:
     branches:
-      - copilot/tdlib-android-build
+      - dev
   workflow_dispatch:
 
 permissions:
