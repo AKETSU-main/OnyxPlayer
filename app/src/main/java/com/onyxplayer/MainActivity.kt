@@ -128,7 +128,8 @@ import java.io.File
 private val Ink = Color(0xFF111318)
 private val SurfaceDark = Color(0xFF191C22)
 private val SurfaceRaised = Color(0xFF222630)
-private val Lavender = Color(0xFFB8C7FF)
+internal val OnyxAccent = Color(0xFFB8C7FF)
+private val Lavender = OnyxAccent
 private val Muted = Color(0xFFABB0BE)
 
 class MainActivity : ComponentActivity() {
@@ -176,7 +177,8 @@ private fun OnyxTheme(content: @Composable () -> Unit) {
             surfaceVariant = SurfaceRaised,
             onSurface = Color(0xFFF2F3F8),
             onSurfaceVariant = Muted,
-            secondary = Color(0xFF9ADCC8)
+            secondary = OnyxAccent,
+            onSecondary = Ink
         ),
         content = content
     )
@@ -701,7 +703,7 @@ private fun LibraryScreen(
                             Icon(
                                 Icons.Filled.Shuffle,
                                 contentDescription = "Перемешать",
-                                tint = if (shuffle) Color(0xFF9ADCC8) else Lavender
+                                tint = if (shuffle) OnyxAccent else Lavender
                             )
                         }
                     }
@@ -774,6 +776,7 @@ private fun LibraryScreen(
         NowPlayingScreen(
             tracks = tracks,
             controller = controller,
+            uiStyle = uiStyle,
             onDismiss = { nowPlayingOpen = false }
         )
     }
@@ -995,11 +998,11 @@ private fun ProfileContent(
                 try {
                     banner = withContext(Dispatchers.IO) {
                         val stream = app.contentResolver.openInputStream(uri)
-                            ?: error("?? ??????? ??????? ???????????")
+                            ?: error("Не удалось открыть изображение")
                         stream.use { app.library.saveBannerImage(it) }
                     }
                 } catch (error: Exception) {
-                    setActionError(error.message ?: "?? ??????? ????????? ??????")
+                    setActionError(error.message ?: "Не удалось сохранить баннер")
                 }
             }
         }
@@ -1016,7 +1019,7 @@ private fun ProfileContent(
                 when (val current = banner) {
                     is ProfileBanner.Image -> AsyncImage(
                         model = Uri.fromFile(File(current.path)),
-                        contentDescription = "?????? ???????",
+                        contentDescription = "Баннер профиля",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1030,7 +1033,7 @@ private fun ProfileContent(
                 ) {
                     Icon(Icons.Filled.Image, null)
                     Spacer(Modifier.width(6.dp))
-                    Text("??????")
+                    Text("Баннер")
                 }
             }
             Box(
@@ -1047,7 +1050,7 @@ private fun ProfileContent(
                 if (avatarPath != null && File(avatarPath).isFile) {
                     AsyncImage(
                         model = Uri.fromFile(File(avatarPath)),
-                        contentDescription = "?????? ???????",
+                        contentDescription = "Аватар профиля",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1074,9 +1077,9 @@ private fun ProfileContent(
             Modifier.fillMaxWidth().padding(top = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            ProfileStat("?????? ? ???????", tracks.size.toString(), Modifier.weight(1f))
+            ProfileStat("Треков в профиле", tracks.size.toString(), Modifier.weight(1f))
             ProfileStat(
-                "???????",
+                "Скачано",
                 tracks.count { it.localPath?.let(::File)?.isFile == true }.toString(),
                 Modifier.weight(1f)
             )
@@ -1115,8 +1118,13 @@ private fun ProfileStat(label: String, value: String, modifier: Modifier = Modif
 private fun NowPlayingScreen(
     tracks: List<AudioTrack>,
     controller: MediaController?,
+    uiStyle: UiStyle,
     onDismiss: () -> Unit
 ) {
+    if (uiStyle == UiStyle.Tiling) {
+        TilingNowPlayingScreen(tracks, controller, onDismiss)
+        return
+    }
     var currentFileId by remember { mutableIntStateOf(-1) }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }

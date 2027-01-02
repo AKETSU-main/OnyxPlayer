@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -47,6 +48,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,6 +71,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import coil.compose.AsyncImage
@@ -91,7 +95,7 @@ internal val TilingBgBottom = Color(0xFF0E151B)
 internal val TilingTile = Color(0xB8151A21)
 internal val TilingTileSolid = Color(0xFF12171E)
 internal val TilingBorder = Color(0x24FFFFFF)
-internal val TilingMint = Color(0xFF8BE9C0)
+internal val TilingMint = OnyxAccent
 internal val TilingIce = Color(0xFF8FD0F5)
 internal val TilingPink = Color(0xFFE6A3B5)
 internal val TilingAmber = Color(0xFFF2D28B)
@@ -293,10 +297,10 @@ private fun TilingWaybar(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TilingTabOrder.forEachIndexed { index, item ->
+            TilingTabOrder.forEach { item ->
                 val selected = item == tab
                 Text(
-                    text = "[${index + 1}] ${item.label}",
+                    text = item.label,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
@@ -490,7 +494,7 @@ private fun TilingPlayerTile(
                             Modifier
                                 .fillMaxWidth(progress)
                                 .height(4.dp)
-                                .background(Brush.horizontalGradient(listOf(TilingMint, TilingIce)))
+                                .background(OnyxAccent)
                         )
                     }
                 }
@@ -997,18 +1001,19 @@ private fun TilingProfileScreen(
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
+                .weight(1.15f)
                 .clip(shape)
                 .background(TilingTile)
                 .border(1.dp, TilingBorder, shape)
-                .padding(8.dp)
+                .padding(10.dp)
         ) {
-            Box(Modifier.fillMaxWidth().height(140.dp)) {
+            Box(Modifier.fillMaxWidth().weight(1f)) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -1030,7 +1035,7 @@ private fun TilingProfileScreen(
                 Text(
                     text = "▣ БАННЕР",
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
+                    fontSize = 10.sp,
                     color = TilingMint,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -1044,11 +1049,11 @@ private fun TilingProfileScreen(
                 Box(
                     Modifier
                         .align(Alignment.BottomStart)
-                        .padding(start = 12.dp, bottom = 10.dp)
-                        .size(70.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .padding(start = 16.dp, bottom = 14.dp)
+                        .size(92.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(TilingTileSolid)
-                        .border(2.dp, TilingMint, RoundedCornerShape(10.dp)),
+                        .border(2.dp, TilingMint, RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     val avatarPath = profile.avatarPath
@@ -1060,19 +1065,19 @@ private fun TilingProfileScreen(
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
-                        Icon(Icons.Filled.Person, null, tint = TilingMint, modifier = Modifier.size(32.dp))
+                        Icon(Icons.Filled.Person, null, tint = TilingMint, modifier = Modifier.size(42.dp))
                     }
                 }
             }
             Row(
-                Modifier.fillMaxWidth().padding(top = 10.dp, start = 4.dp, end = 4.dp),
+                Modifier.fillMaxWidth().padding(top = 12.dp, start = 4.dp, end = 4.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         profile.name,
                         fontFamily = FontFamily.SansSerif,
-                        fontSize = 20.sp,
+                        fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
                         color = TilingText,
                         maxLines = 1,
@@ -1082,7 +1087,7 @@ private fun TilingProfileScreen(
                         Text(
                             "@${profile.username}",
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             color = TilingMint
                         )
                     }
@@ -1090,7 +1095,7 @@ private fun TilingProfileScreen(
                 Text(
                     "PROFILE // 01",
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 8.sp,
+                    fontSize = 9.sp,
                     color = TilingMuted
                 )
             }
@@ -1099,50 +1104,54 @@ private fun TilingProfileScreen(
         Column(
             Modifier
                 .fillMaxWidth()
+                .weight(1f)
                 .clip(shape)
                 .background(TilingTile)
                 .border(1.dp, TilingBorder, shape)
-                .padding(12.dp)
+                .padding(14.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "${profile.username.ifBlank { "onyx" }}@telegram",
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     color = TilingMint
                 )
                 Text(
                     "  ──────────",
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     color = TilingMuted
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            FastfetchRow("НИК", profile.name.ifBlank { "—" })
-            if (profile.username.isNotBlank()) FastfetchRow("ЛОГИН", "@${profile.username}")
-            FastfetchRow("ТРЕКОВ", "${tracks.size}")
-            FastfetchRow("КЭШ", formatBytes(cacheBytes), TilingIce)
-            FastfetchRow(
-                "API",
-                if (apiOnline) "ONLINE" else "OFFLINE",
-                if (apiOnline) TilingMint else TilingPink
-            )
-            FastfetchRow("ТЕМА", "Modern Tiling WM", TilingAmber)
-            Spacer(Modifier.height(10.dp))
+            Column(
+                Modifier.fillMaxWidth().weight(1f).padding(top = 6.dp),
+                verticalArrangement = Arrangement.SpaceEvenly
+            ) {
+                FastfetchRow("НИК", profile.name.ifBlank { "—" })
+                if (profile.username.isNotBlank()) FastfetchRow("ЛОГИН", "@${profile.username}")
+                FastfetchRow("ТРЕКОВ", "${tracks.size}")
+                FastfetchRow("КЭШ", formatBytes(cacheBytes), TilingIce)
+                FastfetchRow(
+                    "API",
+                    if (apiOnline) "ONLINE" else "OFFLINE",
+                    if (apiOnline) TilingMint else TilingPink
+                )
+                FastfetchRow("ТЕМА", "Modern Tiling WM", TilingAmber)
+            }
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().padding(top = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 listOf(
-                    0xFF111318, 0xFF8BE9C0, 0xFF8FD0F5, 0xFFE6A3B5,
-                    0xFFF2D28B, 0xFFB8C7FF, 0xFFE9EEF2, 0xFF8A96A3
+                    0xFF111318, 0xFFB8C7FF, 0xFF8FD0F5, 0xFFE6A3B5,
+                    0xFFF2D28B, 0xFFE9EEF2, 0xFF8A96A3
                 ).forEach { argb ->
                     Box(
                         Modifier
                             .weight(1f)
-                            .height(8.dp)
+                            .height(10.dp)
                             .clip(RoundedCornerShape(2.dp))
                             .background(Color(argb))
                     )
@@ -1173,33 +1182,284 @@ private fun FastfetchRow(
     valueColor: Color = TilingText
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = key,
             fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             color = TilingMint,
-            modifier = Modifier.width(64.dp)
+            modifier = Modifier.width(80.dp)
         )
         Text(
             text = "›",
             fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
+            fontSize = 12.sp,
             color = TilingMuted,
-            modifier = Modifier.width(14.dp)
+            modifier = Modifier.width(16.dp)
         )
         Text(
             text = value,
             fontFamily = FontFamily.Monospace,
-            fontSize = 10.5.sp,
+            fontSize = 12.5.sp,
             color = valueColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
+    }
+}
+
+@Composable
+internal fun TilingNowPlayingScreen(
+    tracks: List<AudioTrack>,
+    controller: MediaController?,
+    onDismiss: () -> Unit
+) {
+    var currentFileId by remember { mutableIntStateOf(-1) }
+    var position by remember { mutableStateOf(0L) }
+    var duration by remember { mutableStateOf(0L) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var shuffleEnabled by remember { mutableStateOf(false) }
+    var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
+    var dragging by remember { mutableStateOf(false) }
+
+    LaunchedEffect(controller) {
+        while (controller != null) {
+            currentFileId = controller.currentMediaItem?.mediaId?.toIntOrNull() ?: -1
+            if (!dragging) position = controller.currentPosition.coerceAtLeast(0L)
+            duration = controller.duration.coerceAtLeast(0L)
+            isPlaying = controller.isPlaying
+            shuffleEnabled = controller.shuffleModeEnabled
+            repeatMode = controller.repeatMode
+            delay(400)
+        }
+    }
+
+    val currentTrack = tracks.firstOrNull { it.fileId == currentFileId }
+    val title = currentTrack?.displayTitle
+        ?: controller?.mediaMetadata?.title?.toString().orEmpty().ifBlank { "Ничего не играет" }
+    val artist = currentTrack?.displayArtist
+        ?: controller?.mediaMetadata?.artist?.toString().orEmpty()
+    val artwork = currentTrack?.coverPath?.let { Uri.fromFile(File(it)) }
+        ?: controller?.mediaMetadata?.artworkUri
+    val shape = RoundedCornerShape(14.dp)
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(TilingBgTop, TilingBgBottom)))
+                .padding(10.dp)
+        ) {
+            Column(
+                Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(TilingTile)
+                        .border(1.dp, TilingBorder, RoundedCornerShape(12.dp))
+                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "NOW PLAYING // ONYX",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TilingMint,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            Icons.Filled.Close,
+                            "Закрыть плеер",
+                            tint = TilingMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(shape)
+                        .background(TilingTile)
+                        .border(1.dp, TilingMint.copy(alpha = 0.6f), shape)
+                        .padding(8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(TilingTileSolid)
+                            .border(1.dp, TilingBorder, RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (artwork != null) {
+                            AsyncImage(
+                                model = artwork,
+                                contentDescription = "Обложка $title",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Icon(
+                                Icons.Filled.Album,
+                                null,
+                                tint = TilingMint,
+                                modifier = Modifier.size(96.dp)
+                            )
+                        }
+                    }
+                }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(TilingTile)
+                        .border(1.dp, TilingBorder, shape)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        title,
+                        fontFamily = FontFamily.SansSerif,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TilingText,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        artist,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        color = TilingMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Slider(
+                        value = if (duration > 0L) position.coerceIn(0L, duration).toFloat() else 0f,
+                        onValueChange = {
+                            dragging = true
+                            position = it.toLong()
+                        },
+                        onValueChangeFinished = {
+                            controller?.seekTo(position)
+                            dragging = false
+                        },
+                        valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
+                        enabled = controller != null && duration > 0L
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            formatDuration((position / 1000).toInt()),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = TilingMint
+                        )
+                        Text(
+                            formatDuration((duration / 1000).toInt()),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = TilingMuted
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = {
+                                shuffleEnabled = !shuffleEnabled
+                                controller?.shuffleModeEnabled = shuffleEnabled
+                            },
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.Shuffle,
+                                "Перемешать",
+                                tint = if (shuffleEnabled) OnyxAccent else TilingMuted,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { controller?.seekToPreviousMediaItem() },
+                            enabled = controller?.hasPreviousMediaItem() == true,
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.SkipPrevious,
+                                "Предыдущий трек",
+                                tint = if (controller?.hasPreviousMediaItem() == true) TilingText else TilingMuted.copy(alpha = 0.4f),
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .background(OnyxAccent)
+                                .clickable {
+                                    controller?.let { if (isPlaying) it.pause() else it.play() }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                if (isPlaying) "Пауза" else "Воспроизвести",
+                                tint = TilingBgTop,
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { controller?.seekToNextMediaItem() },
+                            enabled = controller?.hasNextMediaItem() == true,
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.SkipNext,
+                                "Следующий трек",
+                                tint = if (controller?.hasNextMediaItem() == true) TilingText else TilingMuted.copy(alpha = 0.4f),
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                repeatMode = when (repeatMode) {
+                                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                    else -> Player.REPEAT_MODE_OFF
+                                }
+                                controller?.repeatMode = repeatMode
+                            },
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Icon(
+                                if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                                "Режим повтора",
+                                tint = if (repeatMode == Player.REPEAT_MODE_OFF) TilingMuted else OnyxAccent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
