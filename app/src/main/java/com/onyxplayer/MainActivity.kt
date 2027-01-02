@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,11 +47,11 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Shuffle
@@ -116,6 +117,7 @@ import com.onyxplayer.data.ProfileBanner
 import com.onyxplayer.data.ProfileInfo
 import com.onyxplayer.data.TdLibEngine
 import com.onyxplayer.data.TelegramState
+import com.onyxplayer.data.UiStyle
 import com.onyxplayer.playback.PlayerService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -155,8 +157,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val app = application as OnyxPlayerApplication
         setContent {
+            val uiStyle by app.uiStyle.collectAsState()
             OnyxTheme {
-                OnyxApp(app, controllerState.value)
+                OnyxApp(app, controllerState.value, uiStyle)
             }
         }
     }
@@ -180,7 +183,7 @@ private fun OnyxTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun OnyxApp(app: OnyxPlayerApplication, controller: MediaController?) {
+private fun OnyxApp(app: OnyxPlayerApplication, controller: MediaController?, uiStyle: UiStyle) {
     val telegramState by app.telegram.state.collectAsState()
     val backgroundError by app.telegram.backgroundError.collectAsState()
     val tracks by app.telegram.tracks.collectAsState()
@@ -215,7 +218,8 @@ private fun OnyxApp(app: OnyxPlayerApplication, controller: MediaController?) {
             actionError = actionError,
             backgroundError = backgroundError,
             dismissBackgroundError = app.telegram::dismissBackgroundError,
-            setActionError = { actionError = it }
+            setActionError = { actionError = it },
+            uiStyle = uiStyle
         )
     }
 }
@@ -358,8 +362,14 @@ private fun PrimaryAction(label: String, onClick: () -> Unit) {
     }
 }
 
-private enum class LibraryTab { Music, Favorites, Playlists, Profile }
-private enum class TrackSort(val label: String) { Title("Название"), Artist("Исполнитель"), Duration("Длительность") }
+internal enum class LibraryTab(val label: String) {
+    Music("Музыка"),
+    Favorites("Избранное"),
+    Settings("Настройки"),
+    Profile("Профиль")
+}
+
+internal enum class TrackSort(val label: String) { Title("Название"), Artist("Исполнитель"), Duration("Длительность") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -372,37 +382,27 @@ private fun LibraryScreen(
     actionError: String?,
     backgroundError: String?,
     dismissBackgroundError: () -> Unit,
-    setActionError: (String?) -> Unit
+    setActionError: (String?) -> Unit,
+    uiStyle: UiStyle
 ) {
     val scope = rememberCoroutineScope()
     val profile by app.telegram.profile.collectAsState()
+    val telegramState by app.telegram.state.collectAsState()
     var tab by remember { mutableStateOf(LibraryTab.Music) }
     var query by remember { mutableStateOf("") }
     var sort by remember { mutableStateOf(TrackSort.Title) }
     var sortMenu by remember { mutableStateOf(false) }
-    var playlistDialogTrack by remember { mutableStateOf<AudioTrack?>(null) }
-    var createPlaylist by remember { mutableStateOf(false) }
-    var newPlaylistName by remember { mutableStateOf("") }
-    var playlists by remember { mutableStateOf(app.library.playlists()) }
     var favorites by remember { mutableStateOf(app.library.favorites()) }
-    var selectedPlaylist by remember { mutableStateOf<String?>(null) }
-    var playlistMenuFor by remember { mutableStateOf<String?>(null) }
-    var renamePlaylist by remember { mutableStateOf<String?>(null) }
-    var deletePlaylist by remember { mutableStateOf<String?>(null) }
     var shuffle by remember { mutableStateOf(false) }
     var pendingPlayFileId by remember { mutableIntStateOf(-1) }
     var downloadAllProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var nowPlayingOpen by remember { mutableStateOf(false) }
 
-    val visibleTracks = remember(tracks, tab, query, sort, favorites, playlists, selectedPlaylist) {
+    val visibleTracks = remember(tracks, tab, query, sort, favorites) {
         val source = when (tab) {
             LibraryTab.Music -> tracks
             LibraryTab.Favorites -> tracks.filter { it.fileId in favorites }
-            LibraryTab.Playlists -> selectedPlaylist?.let { name ->
-                val ids = playlists[name].orEmpty().toSet()
-                tracks.filter { it.fileId in ids }
-            } ?: emptyList()
-            LibraryTab.Profile -> emptyList()
+            else -> emptyList()
         }
         source.filter {
             query.isBlank() || it.title.contains(query, true) || it.artist.contains(query, true)
@@ -433,505 +433,341 @@ private fun LibraryScreen(
         }
     }
 
-    Scaffold(
-        containerColor = Ink,
-        bottomBar = {
-            Column {
-                PlayerBar(controller, onOpenNowPlaying = { nowPlayingOpen = true })
-                NavigationBar(containerColor = SurfaceDark) {
-                    NavigationBarItem(
-                        selected = tab == LibraryTab.Music,
-                        onClick = { tab = LibraryTab.Music; selectedPlaylist = null },
-                        icon = { Icon(Icons.Filled.LibraryMusic, null) },
-                        label = { Text("Музыка") }
-                    )
-                    NavigationBarItem(
-                        selected = tab == LibraryTab.Favorites,
-                        onClick = { tab = LibraryTab.Favorites; selectedPlaylist = null },
-                        icon = { Icon(Icons.Filled.Favorite, null) },
-                        label = { Text("Избранное") }
-                    )
-                    NavigationBarItem(
-                        selected = tab == LibraryTab.Playlists,
-                        onClick = { tab = LibraryTab.Playlists },
-                        icon = { Icon(Icons.Filled.PlaylistPlay, null) },
-                        label = { Text("Плейлисты") }
-                    )
-                    NavigationBarItem(
-                        selected = tab == LibraryTab.Profile,
-                        onClick = { tab = LibraryTab.Profile; selectedPlaylist = null },
-                        icon = { Icon(Icons.Filled.Person, null) },
-                        label = { Text("Профиль") }
-                    )
+    var playback by remember { mutableStateOf(PlaybackUiState()) }
+    LaunchedEffect(controller) {
+        while (controller != null) {
+            playback = PlaybackUiState(
+                currentFileId = controller.currentMediaItem?.mediaId?.toIntOrNull() ?: -1,
+                positionMs = controller.currentPosition.coerceAtLeast(0L),
+                durationMs = controller.duration.coerceAtLeast(0L),
+                isPlaying = controller.isPlaying,
+                title = controller.mediaMetadata.title?.toString().orEmpty(),
+                artist = controller.mediaMetadata.artist?.toString().orEmpty(),
+                repeatMode = controller.repeatMode,
+                shuffleEnabled = controller.shuffleModeEnabled
+            )
+            delay(400)
+        }
+    }
+
+    val refreshMusic: () -> Unit = {
+        scope.launch {
+            setActionError(null)
+            try {
+                app.telegram.refreshProfileMusic()
+            } catch (error: Exception) {
+                setActionError(error.message ?: "Не удалось обновить музыку")
+            }
+        }
+    }
+    val downloadAll: () -> Unit = {
+        if (visibleTracks.isNotEmpty()) {
+            downloadAllProgress = 0 to visibleTracks.size
+            scope.launch {
+                setActionError(null)
+                try {
+                    app.telegram.downloadAll(visibleTracks) { completed, total ->
+                        downloadAllProgress = completed to total
+                    }
+                } catch (error: Exception) {
+                    setActionError(error.message ?: "Не удалось скачать все треки")
+                } finally {
+                    downloadAllProgress = null
                 }
             }
         }
-    ) { padding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 18.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Привет, $name", color = Muted, fontSize = 14.sp)
-                    Text(
-                        selectedPlaylist ?: when (tab) {
-                            LibraryTab.Music -> "Музыка профиля"
-                            LibraryTab.Favorites -> "Избранное"
-                            LibraryTab.Playlists -> "Твои плейлисты"
-                            LibraryTab.Profile -> "Профиль"
-                        },
-                        fontSize = 27.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                if (tab == LibraryTab.Music) {
-                    IconButton(onClick = {
-                        scope.launch {
-                            setActionError(null)
-                            try {
-                                app.telegram.refreshProfileMusic()
-                            } catch (error: Exception) {
-                                setActionError(error.message ?: "Не удалось обновить музыку")
-                            }
-                        }
-                    }) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Обновить")
-                    }
-                } else if (tab == LibraryTab.Playlists) {
-                    IconButton(onClick = { createPlaylist = true }) {
-                        Icon(Icons.Filled.Add, contentDescription = "Создать плейлист")
-                    }
+    }
+    val shufflePlay: () -> Unit = {
+        val cached = visibleTracks.filter { it.localPath?.let(::File)?.isFile == true }
+        shuffle = !shuffle
+        val selection = cached.randomOrNull() ?: visibleTracks.randomOrNull()
+        if (selection == null) {
+            setActionError("В этом списке пока нет треков.")
+        } else if (selection.localPath?.let(::File)?.isFile == true) {
+            playQueue(controller, visibleTracks, visibleTracks.indexOf(selection), shuffle)
+        } else {
+            pendingPlayFileId = selection.fileId
+            scope.launch {
+                setActionError(null)
+                try {
+                    app.telegram.download(selection)
+                } catch (error: Exception) {
+                    pendingPlayFileId = -1
+                    setActionError(error.message ?: "Не удалось скачать трек")
                 }
             }
-
-            if (tab == LibraryTab.Profile) {
-                ProfileContent(
-                    app = app,
-                    profile = profile,
-                    tracks = tracks,
-                    playlists = playlists,
-                    onOpenPlaylist = { playlist ->
-                        selectedPlaylist = playlist
-                        tab = LibraryTab.Playlists
-                    },
-                    setActionError = setActionError
-                )
-            } else if (tab == LibraryTab.Playlists && selectedPlaylist == null) {
-                if (playlists.isEmpty()) {
-                    EmptyMessage("Плейлистов пока нет", "Создай плейлист и добавляй в него треки из библиотеки.")
-                } else {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(playlists.keys.toList(), key = { it }) { playlist ->
-                            Card(
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    selectedPlaylist = playlist
-                                },
-                                colors = CardDefaults.cardColors(containerColor = SurfaceDark)
-                            ) {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(16.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Filled.PlaylistPlay, null, tint = Lavender)
-                                    Spacer(Modifier.width(12.dp))
-                                    Column {
-                                        Text(playlist, fontWeight = FontWeight.SemiBold)
-                                        Text("${playlists[playlist].orEmpty().size} треков", color = Muted, fontSize = 13.sp)
-                                    }
-                                    Box {
-                                        IconButton(onClick = { playlistMenuFor = playlist }) {
-                                            Icon(Icons.Filled.MoreVert, "Действия с плейлистом", tint = Muted)
-                                        }
-                                        DropdownMenu(
-                                            expanded = playlistMenuFor == playlist,
-                                            onDismissRequest = { playlistMenuFor = null }
-                                        ) {
-                                            DropdownMenuItem(
-                                                text = { Text("Переименовать") },
-                                                onClick = {
-                                                    playlistMenuFor = null
-                                                    renamePlaylist = playlist
-                                                }
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Удалить") },
-                                                onClick = {
-                                                    playlistMenuFor = null
-                                                    deletePlaylist = playlist
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+        }
+    }
+    val playTrack: (AudioTrack) -> Unit = { track ->
+        val path = track.localPath?.takeIf { File(it).isFile }
+        if (path != null) {
+            playQueue(controller, visibleTracks, visibleTracks.indexOf(track), shuffle)
+        } else {
+            pendingPlayFileId = track.fileId
+            scope.launch {
+                setActionError(null)
+                try {
+                    app.telegram.download(track)
+                } catch (error: Exception) {
+                    pendingPlayFileId = -1
+                    setActionError(error.message ?: "Не удалось скачать трек")
                 }
-            } else {
-                if (selectedPlaylist != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { selectedPlaylist = null }, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Filled.ArrowBack, null)
-                            Text("Все плейлисты")
-                        }
-                        Box {
-                            IconButton(onClick = { playlistMenuFor = selectedPlaylist }) {
-                                Icon(Icons.Filled.MoreVert, "Действия с плейлистом", tint = Muted)
-                            }
-                            DropdownMenu(
-                                expanded = playlistMenuFor == selectedPlaylist,
-                                onDismissRequest = { playlistMenuFor = null }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Переименовать") },
-                                    onClick = {
-                                        playlistMenuFor = null
-                                        renamePlaylist = selectedPlaylist
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Удалить") },
-                                    onClick = {
-                                        playlistMenuFor = null
-                                        deletePlaylist = selectedPlaylist
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
+            }
+        }
+    }
 
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
-                    cursorBrush = SolidColor(Lavender),
-                    modifier = Modifier.fillMaxWidth().height(42.dp),
-                    decorationBox = { inner ->
-                        Row(
-                            Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(SurfaceDark)
-                                .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Filled.Search,
-                                null,
-                                tint = Muted,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                                if (query.isEmpty()) {
-                                    Text("Поиск", color = Muted, fontSize = 14.sp)
-                                }
-                                inner()
-                            }
-                        }
-                    }
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val progress = downloadAllProgress
-                    Text(
-                        if (progress != null) "Скачано ${progress.first} из ${progress.second}"
-                        else "${visibleTracks.size} треков",
-                        color = Muted,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (visibleTracks.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                downloadAllProgress = 0 to visibleTracks.size
-                                scope.launch {
-                                    setActionError(null)
-                                    try {
-                                        app.telegram.downloadAll(visibleTracks) { completed, total ->
-                                            downloadAllProgress = completed to total
-                                        }
-                                    } catch (error: Exception) {
-                                        setActionError(error.message ?: "Не удалось скачать все треки")
-                                    } finally {
-                                        downloadAllProgress = null
-                                    }
-                                }
-                            },
-                            enabled = downloadAllProgress == null
-                        ) {
-                            if (progress != null) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Icon(Icons.Filled.Download, contentDescription = "Скачать все", tint = Lavender)
-                            }
-                        }
-                    }
-                    Box {
-                        IconButton(onClick = { sortMenu = true }) {
-                            Icon(Icons.Filled.Sort, contentDescription = "Сортировка", tint = Lavender)
-                        }
-                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                            TrackSort.entries.forEach { option ->
-                                DropdownMenuItem(
-                                    text = { Text(option.label) },
-                                    onClick = { sort = option; sortMenu = false }
-                                )
-                            }
-                        }
-                    }
-                    IconButton(onClick = {
-                        val cached = visibleTracks.filter { it.localPath?.let(::File)?.isFile == true }
-                        shuffle = !shuffle
-                        val selection = cached.randomOrNull() ?: visibleTracks.randomOrNull()
-                        if (selection == null) {
-                            setActionError("В этом списке пока нет треков.")
-                        } else if (selection.localPath?.let(::File)?.isFile == true) {
-                            playQueue(controller, visibleTracks, visibleTracks.indexOf(selection), shuffle)
-                        } else {
-                            pendingPlayFileId = selection.fileId
-                            scope.launch {
-                                setActionError(null)
-                                try {
-                                    app.telegram.download(selection)
-                                } catch (error: Exception) {
-                                    pendingPlayFileId = -1
-                                    setActionError(error.message ?: "Не удалось скачать трек")
-                                }
-                            }
-                        }
-                    }) {
-                        Icon(
-                            Icons.Filled.Shuffle,
-                            contentDescription = "Перемешать",
-                            tint = if (shuffle) Color(0xFF9ADCC8) else Lavender
+    if (uiStyle == UiStyle.Tiling) {
+        Box(Modifier.fillMaxSize()) {
+            TilingApp(
+                app = app,
+                tab = tab,
+                onTabChange = { tab = it },
+                tracks = tracks,
+                visibleTracks = visibleTracks,
+                profileAudioLoadResult = profileAudioLoadResult,
+                favorites = favorites,
+                onToggleFavorite = { fileId -> favorites = app.library.toggleFavorite(fileId) },
+                query = query,
+                onQueryChange = { query = it },
+                sort = sort,
+                onSortChange = { sort = it },
+                onRefresh = refreshMusic,
+                onDownloadAll = downloadAll,
+                downloadAllProgress = downloadAllProgress,
+                shuffle = shuffle,
+                onShuffle = shufflePlay,
+                onPlayTrack = playTrack,
+                playback = playback,
+                controller = controller,
+                profile = profile,
+                apiOnline = telegramState is TelegramState.Ready,
+                actionError = actionError,
+                backgroundError = backgroundError,
+                dismissBackgroundError = dismissBackgroundError,
+                uiStyle = uiStyle,
+                onSelectStyle = app::setUiStyle,
+                setActionError = setActionError,
+                onOpenNowPlaying = { nowPlayingOpen = true }
+            )
+        }
+    } else {
+        Scaffold(
+            containerColor = Ink,
+            bottomBar = {
+                Column {
+                    PlayerBar(controller, onOpenNowPlaying = { nowPlayingOpen = true })
+                    NavigationBar(containerColor = SurfaceDark) {
+                        NavigationBarItem(
+                            selected = tab == LibraryTab.Music,
+                            onClick = { tab = LibraryTab.Music },
+                            icon = { Icon(Icons.Filled.LibraryMusic, null) },
+                            label = { Text("Музыка") }
+                        )
+                        NavigationBarItem(
+                            selected = tab == LibraryTab.Favorites,
+                            onClick = { tab = LibraryTab.Favorites },
+                            icon = { Icon(Icons.Filled.Favorite, null) },
+                            label = { Text("Избранное") }
+                        )
+                        NavigationBarItem(
+                            selected = tab == LibraryTab.Settings,
+                            onClick = { tab = LibraryTab.Settings },
+                            icon = { Icon(Icons.Filled.Settings, null) },
+                            label = { Text("Настройки") }
+                        )
+                        NavigationBarItem(
+                            selected = tab == LibraryTab.Profile,
+                            onClick = { tab = LibraryTab.Profile },
+                            icon = { Icon(Icons.Filled.Person, null) },
+                            label = { Text("Профиль") }
                         )
                     }
                 }
-
-                if (tab == LibraryTab.Music && profileAudioLoadResult != null) {
-                    val loadResult = profileAudioLoadResult
-                    val resultText = when {
-                        loadResult.returnedCount == 0 ->
-                            "Telegram сообщил: в музыке профиля нет аудио. Треки из чатов и «Избранного» здесь не отображаются."
-                        loadResult.parsedCount < loadResult.returnedCount ->
-                            "В список музыки профиля Telegram получено ${loadResult.returnedCount} аудио, приложение распознало ${loadResult.parsedCount}. Обновите список; если сообщение повторится, это ошибка разбора ответа."
-                        else ->
-                            "Загружено из музыки профиля Telegram: ${loadResult.parsedCount} треков."
+            }
+        ) { padding ->
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(horizontal = 18.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Привет, $name", color = Muted, fontSize = 14.sp)
+                        Text(
+                            when (tab) {
+                                LibraryTab.Music -> "Музыка профиля"
+                                LibraryTab.Favorites -> "Избранное"
+                                LibraryTab.Settings -> "Настройки"
+                                LibraryTab.Profile -> "Профиль"
+                            },
+                            fontSize = 27.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
-                    Text(
-                        resultText,
-                        color = if (loadResult.parsedCount < loadResult.returnedCount) {
-                            Color(0xFFFFB4AB)
-                        } else {
-                            Muted
-                        },
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-                }
-
-                if (visibleTracks.isEmpty()) {
-                    EmptyMessage(
-                        if (tracks.isEmpty() && tab == LibraryTab.Music &&
-                            profileAudioLoadResult?.returnedCount == 0
-                        ) "В профиле пока нет музыки" else "Здесь пока пусто",
-                        if (tracks.isEmpty() && tab == LibraryTab.Music &&
-                            profileAudioLoadResult?.returnedCount == 0
-                        ) "Добавь аудио в раздел музыки профиля Telegram и обнови список. Музыка из чатов и «Избранного» сюда не входит."
-                        else "Попробуй изменить поиск или добавь треки."
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        items(visibleTracks, key = { it.fileId }) { track ->
-                            TrackRow(
-                                track = track,
-                                favorite = track.fileId in favorites,
-                                onFavorite = {
-                                    favorites = app.library.toggleFavorite(track.fileId)
-                                },
-                                onAddToPlaylist = { playlistDialogTrack = track },
-                                onRemoveFromPlaylist = selectedPlaylist?.let { playlist ->
-                                    {
-                                        try {
-                                            playlists = app.library.removeFromPlaylist(playlist, track.fileId)
-                                        } catch (error: Exception) {
-                                            setActionError(error.message ?: "Не удалось удалить трек из плейлиста")
-                                        }
-                                    }
-                                },
-                                onPlay = {
-                                    val path = track.localPath?.takeIf { File(it).isFile }
-                                    if (path != null) {
-                                        playQueue(controller, visibleTracks, visibleTracks.indexOf(track), shuffle)
-                                    } else {
-                                        pendingPlayFileId = track.fileId
-                                        scope.launch {
-                                            setActionError(null)
-                                            try {
-                                                app.telegram.download(track)
-                                            } catch (error: Exception) {
-                                                pendingPlayFileId = -1
-                                                setActionError(error.message ?: "Не удалось скачать трек")
-                                            }
-                                        }
-                                    }
-                                }
-                            )
+                    if (tab == LibraryTab.Music) {
+                        IconButton(onClick = refreshMusic) {
+                            Icon(Icons.Filled.Refresh, contentDescription = "Обновить")
                         }
                     }
                 }
-            }
 
-            actionError?.let {
-                Text(it, color = Color(0xFFFFB4AB), modifier = Modifier.padding(vertical = 8.dp))
-            }
-            backgroundError?.let { message ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(message, color = Color(0xFFFFB4AB), modifier = Modifier.weight(1f))
-                    TextButton(onClick = dismissBackgroundError) { Text("Закрыть") }
+                if (tab == LibraryTab.Profile) {
+                    ProfileContent(
+                        app = app,
+                        profile = profile,
+                        tracks = tracks,
+                        setActionError = setActionError
+                    )
+                } else if (tab == LibraryTab.Settings) {
+                    StandardSettingsContent(
+                        uiStyle = uiStyle,
+                        onSelectStyle = app::setUiStyle
+                    )
+                } else {
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                        cursorBrush = SolidColor(Lavender),
+                        modifier = Modifier.fillMaxWidth().height(42.dp),
+                        decorationBox = { inner ->
+                            Row(
+                                Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(SurfaceDark)
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Filled.Search,
+                                    null,
+                                    tint = Muted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                    if (query.isEmpty()) {
+                                        Text("Поиск", color = Muted, fontSize = 14.sp)
+                                    }
+                                    inner()
+                                }
+                            }
+                        }
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val progress = downloadAllProgress
+                        Text(
+                            if (progress != null) "Скачано ${progress.first} из ${progress.second}"
+                            else "${visibleTracks.size} треков",
+                            color = Muted,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (visibleTracks.isNotEmpty()) {
+                            IconButton(
+                                onClick = downloadAll,
+                                enabled = downloadAllProgress == null
+                            ) {
+                                if (progress != null) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(Icons.Filled.Download, contentDescription = "Скачать все", tint = Lavender)
+                                }
+                            }
+                        }
+                        Box {
+                            IconButton(onClick = { sortMenu = true }) {
+                                Icon(Icons.Filled.Sort, contentDescription = "Сортировка", tint = Lavender)
+                            }
+                            DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                                TrackSort.entries.forEach { option ->
+                                    DropdownMenuItem(
+                                        text = { Text(option.label) },
+                                        onClick = { sort = option; sortMenu = false }
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(onClick = shufflePlay) {
+                            Icon(
+                                Icons.Filled.Shuffle,
+                                contentDescription = "Перемешать",
+                                tint = if (shuffle) Color(0xFF9ADCC8) else Lavender
+                            )
+                        }
+                    }
+
+                    if (tab == LibraryTab.Music && profileAudioLoadResult != null) {
+                        val loadResult = profileAudioLoadResult
+                        val resultText = when {
+                            loadResult.returnedCount == 0 ->
+                                "Telegram сообщил: в музыке профиля нет аудио. Треки из чатов и «Избранного» здесь не отображаются."
+                            loadResult.parsedCount < loadResult.returnedCount ->
+                                "В список музыки профиля Telegram получено ${loadResult.returnedCount} аудио, приложение распознало ${loadResult.parsedCount}. Обновите список; если сообщение повторится, это ошибка разбора ответа."
+                            else ->
+                                "Загружено из музыки профиля Telegram: ${loadResult.parsedCount} треков."
+                        }
+                        Text(
+                            resultText,
+                            color = if (loadResult.parsedCount < loadResult.returnedCount) {
+                                Color(0xFFFFB4AB)
+                            } else {
+                                Muted
+                            },
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
+
+                    if (visibleTracks.isEmpty()) {
+                        EmptyMessage(
+                            if (tracks.isEmpty() && tab == LibraryTab.Music &&
+                                profileAudioLoadResult?.returnedCount == 0
+                            ) "В профиле пока нет музыки" else "Здесь пока пусто",
+                            if (tracks.isEmpty() && tab == LibraryTab.Music &&
+                                profileAudioLoadResult?.returnedCount == 0
+                            ) "Добавь аудио в раздел музыки профиля Telegram и обнови список. Музыка из чатов и «Избранного» сюда не входит."
+                            else "Попробуй изменить поиск или добавь треки."
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            items(visibleTracks, key = { it.fileId }) { track ->
+                                TrackRow(
+                                    track = track,
+                                    favorite = track.fileId in favorites,
+                                    onFavorite = {
+                                        favorites = app.library.toggleFavorite(track.fileId)
+                                    },
+                                    onPlay = { playTrack(track) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                actionError?.let {
+                    Text(it, color = Color(0xFFFFB4AB), modifier = Modifier.padding(vertical = 8.dp))
+                }
+                backgroundError?.let { message ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(message, color = Color(0xFFFFB4AB), modifier = Modifier.weight(1f))
+                        TextButton(onClick = dismissBackgroundError) { Text("Закрыть") }
+                    }
                 }
             }
         }
-    }
-
-    if (createPlaylist) {
-        AlertDialog(
-            onDismissRequest = { createPlaylist = false },
-            title = { Text("Новый плейлист") },
-            text = {
-                OutlinedTextField(
-                    value = newPlaylistName,
-                    onValueChange = { newPlaylistName = it },
-                    label = { Text("Название") },
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    try {
-                        playlists = app.library.createPlaylist(newPlaylistName)
-                        newPlaylistName = ""
-                        createPlaylist = false
-                    } catch (error: Exception) {
-                        setActionError(error.message ?: "Не удалось создать плейлист")
-                    }
-                }) { Text("Создать") }
-            },
-            dismissButton = {
-                TextButton(onClick = { createPlaylist = false }) { Text("Отмена") }
-            }
-        )
-    }
-
-    playlistDialogTrack?.let { track ->
-        var pendingName by remember(track.fileId) { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { playlistDialogTrack = null },
-            title = { Text("Добавить в плейлист") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    playlists.keys.forEach { playlist ->
-                        TextButton(
-                            onClick = {
-                                try {
-                                    playlists = app.library.addToPlaylist(playlist, track.fileId)
-                                    playlistDialogTrack = null
-                                } catch (error: Exception) {
-                                    setActionError(error.message ?: "Не удалось обновить плейлист")
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text(playlist) }
-                    }
-                    OutlinedTextField(
-                        value = pendingName,
-                        onValueChange = { pendingName = it },
-                        label = { Text("Или создай новый") },
-                        singleLine = true
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    try {
-                        playlists = app.library.createPlaylist(pendingName)
-                        playlists = app.library.addToPlaylist(pendingName.trim(), track.fileId)
-                        playlistDialogTrack = null
-                    } catch (error: Exception) {
-                        setActionError(error.message ?: "Не удалось создать плейлист")
-                    }
-                }) { Text("Создать и добавить") }
-            },
-            dismissButton = {
-                TextButton(onClick = { playlistDialogTrack = null }) { Text("Отмена") }
-            }
-        )
-    }
-
-    renamePlaylist?.let { playlist ->
-        var name by remember(playlist) { mutableStateOf(playlist) }
-        AlertDialog(
-            onDismissRequest = { renamePlaylist = null },
-            title = { Text("Переименовать плейлист") },
-            text = {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Название") },
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    try {
-                        playlists = app.library.renamePlaylist(playlist, name)
-                        if (selectedPlaylist == playlist) selectedPlaylist = name.trim()
-                        renamePlaylist = null
-                    } catch (error: Exception) {
-                        setActionError(error.message ?: "Не удалось переименовать плейлист")
-                    }
-                }) { Text("Сохранить") }
-            },
-            dismissButton = {
-                TextButton(onClick = { renamePlaylist = null }) { Text("Отмена") }
-            }
-        )
-    }
-
-    deletePlaylist?.let { playlist ->
-        AlertDialog(
-            onDismissRequest = { deletePlaylist = null },
-            title = { Text("Удалить плейлист?") },
-            text = { Text("Плейлист «$playlist» будет удалён. Треки в библиотеке останутся.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    try {
-                        playlists = app.library.deletePlaylist(playlist)
-                        if (selectedPlaylist == playlist) selectedPlaylist = null
-                        deletePlaylist = null
-                    } catch (error: Exception) {
-                        setActionError(error.message ?: "Не удалось удалить плейлист")
-                    }
-                }) { Text("Удалить") }
-            },
-            dismissButton = {
-                TextButton(onClick = { deletePlaylist = null }) { Text("Отмена") }
-            }
-        )
     }
 
     if (nowPlayingOpen) {
@@ -940,6 +776,46 @@ private fun LibraryScreen(
             controller = controller,
             onDismiss = { nowPlayingOpen = false }
         )
+    }
+}
+
+@Composable
+private fun StandardSettingsContent(uiStyle: UiStyle, onSelectStyle: (UiStyle) -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)
+    ) {
+        Text("Стиль интерфейса", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        Text(
+            "Применяется мгновенно и сохраняется между запусками.",
+            color = Muted,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+        )
+        UiStyle.entries.forEach { style ->
+            val selected = uiStyle == style
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).clickable { onSelectStyle(style) },
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = if (selected) SurfaceRaised else SurfaceDark),
+                border = BorderStroke(1.dp, if (selected) Lavender else Color.Transparent)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                    StylePreview(style = style, modifier = Modifier.fillMaxWidth().height(96.dp))
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(style.title, fontWeight = FontWeight.SemiBold)
+                            Text(style.description, color = Muted, fontSize = 12.sp)
+                        }
+                        if (selected) {
+                            Text("Выбрано", color = Lavender, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -979,8 +855,6 @@ private fun TrackRow(
     track: AudioTrack,
     favorite: Boolean,
     onFavorite: () -> Unit,
-    onAddToPlaylist: () -> Unit,
-    onRemoveFromPlaylist: (() -> Unit)? = null,
     onPlay: () -> Unit
 ) {
     val downloaded = track.localPath?.let(::File)?.isFile == true
@@ -1026,15 +900,6 @@ private fun TrackRow(
                 contentDescription = if (favorite) "Убрать из избранного" else "В избранное",
                 tint = if (favorite) Color(0xFFFF8A80) else Muted
             )
-        }
-        if (onRemoveFromPlaylist != null) {
-            IconButton(onClick = onRemoveFromPlaylist) {
-                Icon(Icons.Filled.DeleteOutline, contentDescription = "Удалить из плейлиста", tint = Muted)
-            }
-        } else {
-            IconButton(onClick = onAddToPlaylist) {
-                Icon(Icons.Filled.Add, contentDescription = "Добавить в плейлист", tint = Muted)
-            }
         }
         IconButton(onClick = onPlay) {
             Icon(
@@ -1113,17 +978,11 @@ private fun PlayerBar(controller: MediaController?, onOpenNowPlaying: () -> Unit
     }
 }
 
-private val BannerColors = listOf(
-    0xFF2A3245, 0xFF3A4A7A, 0xFF4A3A6A, 0xFF2E5A5A, 0xFF6A3E4E, 0xFF805A2E
-).map { it.toInt() }
-
 @Composable
 private fun ProfileContent(
     app: OnyxPlayerApplication,
     profile: ProfileInfo,
     tracks: List<AudioTrack>,
-    playlists: Map<String, List<Int>>,
-    onOpenPlaylist: (String) -> Unit,
     setActionError: (String?) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -1136,11 +995,11 @@ private fun ProfileContent(
                 try {
                     banner = withContext(Dispatchers.IO) {
                         val stream = app.contentResolver.openInputStream(uri)
-                            ?: error("Не удалось открыть изображение")
+                            ?: error("?? ??????? ??????? ???????????")
                         stream.use { app.library.saveBannerImage(it) }
                     }
                 } catch (error: Exception) {
-                    setActionError(error.message ?: "Не удалось сохранить баннер")
+                    setActionError(error.message ?: "?? ??????? ????????? ??????")
                 }
             }
         }
@@ -1157,7 +1016,7 @@ private fun ProfileContent(
                 when (val current = banner) {
                     is ProfileBanner.Image -> AsyncImage(
                         model = Uri.fromFile(File(current.path)),
-                        contentDescription = "Баннер профиля",
+                        contentDescription = "?????? ???????",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1171,7 +1030,7 @@ private fun ProfileContent(
                 ) {
                     Icon(Icons.Filled.Image, null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Баннер")
+                    Text("??????")
                 }
             }
             Box(
@@ -1188,7 +1047,7 @@ private fun ProfileContent(
                 if (avatarPath != null && File(avatarPath).isFile) {
                     AsyncImage(
                         model = Uri.fromFile(File(avatarPath)),
-                        contentDescription = "Аватар профиля",
+                        contentDescription = "?????? ???????",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1215,92 +1074,25 @@ private fun ProfileContent(
             Modifier.fillMaxWidth().padding(top = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            ProfileStat("Треков в профиле", tracks.size.toString(), Modifier.weight(1f))
-            ProfileStat("Плейлистов", playlists.size.toString(), Modifier.weight(1f))
-        }
-
-        Text(
-            "Мои плейлисты",
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 18.sp,
-            modifier = Modifier.padding(top = 20.dp, bottom = 8.dp)
-        )
-        if (playlists.isEmpty()) {
-            Text(
-                "Плейлистов пока нет. Создай их во вкладке «Плейлисты».",
-                color = Muted,
-                fontSize = 13.sp
+            ProfileStat("?????? ? ???????", tracks.size.toString(), Modifier.weight(1f))
+            ProfileStat(
+                "???????",
+                tracks.count { it.localPath?.let(::File)?.isFile == true }.toString(),
+                Modifier.weight(1f)
             )
-        } else {
-            playlists.forEach { (name, entries) ->
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp)
-                        .clickable { onOpenPlaylist(name) },
-                    colors = CardDefaults.cardColors(containerColor = SurfaceDark)
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Filled.PlaylistPlay, null, tint = Lavender)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                name,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text("${entries.size} треков", color = Muted, fontSize = 13.sp)
-                        }
-                        Icon(Icons.Filled.ChevronRight, null, tint = Muted)
-                    }
-                }
-            }
         }
     }
 
     if (bannerDialog) {
-        AlertDialog(
-            onDismissRequest = { bannerDialog = false },
-            title = { Text("Баннер профиля") },
-            text = {
-                Column {
-                    Text("Цвет баннера", color = Muted, fontSize = 13.sp)
-                    Row(
-                        Modifier.padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        BannerColors.forEach { argb ->
-                            Box(
-                                Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(argb))
-                                    .clickable {
-                                        banner = app.library.setBannerColor(argb)
-                                        bannerDialog = false
-                                    }
-                            )
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            bannerDialog = false
-                            pickImage.launch("image/*")
-                        },
-                        modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
-                    ) {
-                        Icon(Icons.Filled.Image, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Выбрать из галереи")
-                    }
-                }
+        ProfileBannerDialog(
+            onDismiss = { bannerDialog = false },
+            onSelectColor = { argb ->
+                banner = app.library.setBannerColor(argb)
+                bannerDialog = false
             },
-            confirmButton = {
-                TextButton(onClick = { bannerDialog = false }) { Text("Закрыть") }
+            onPickImage = {
+                bannerDialog = false
+                pickImage.launch("image/*")
             }
         )
     }
@@ -1502,5 +1294,5 @@ private fun EmptyMessage(title: String, body: String) {
     }
 }
 
-private fun formatDuration(seconds: Int): String =
+internal fun formatDuration(seconds: Int): String =
     "%d:%02d".format(seconds / 60, seconds % 60)
