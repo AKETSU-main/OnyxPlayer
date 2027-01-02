@@ -1,6 +1,16 @@
 package com.onyxplayer
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -206,9 +216,14 @@ internal fun TilingApp(
                 apiOnline = apiOnline
             )
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                when (tab) {
-                    LibraryTab.Music, LibraryTab.Favorites -> TilingMusicScreen(
-                        tab = tab,
+                Crossfade(
+                    targetState = tab,
+                    animationSpec = tween(200),
+                    label = "tilingTab"
+                ) { currentTab ->
+                    when (currentTab) {
+                        LibraryTab.Music, LibraryTab.Favorites -> TilingMusicScreen(
+                            tab = currentTab,
                         tracks = tracks,
                         visibleTracks = visibleTracks,
                         profileAudioLoadResult = profileAudioLoadResult,
@@ -228,28 +243,37 @@ internal fun TilingApp(
                         controller = controller,
                         onOpenNowPlaying = onOpenNowPlaying
                     )
-                    LibraryTab.Profile -> TilingProfileScreen(
-                        app = app,
-                        profile = profile,
-                        tracks = tracks,
-                        apiOnline = apiOnline,
-                        setActionError = setActionError
-                    )
-                    LibraryTab.Settings -> TilingSettingsScreen(
-                        uiStyle = uiStyle,
-                        onSelectStyle = onSelectStyle
-                    )
+                        LibraryTab.Profile -> TilingProfileScreen(
+                            app = app,
+                            profile = profile,
+                            tracks = tracks,
+                            apiOnline = apiOnline,
+                            setActionError = setActionError
+                        )
+                        LibraryTab.Settings -> TilingSettingsScreen(
+                            uiStyle = uiStyle,
+                            onSelectStyle = onSelectStyle
+                        )
+                    }
                 }
             }
-            actionError?.let { message ->
-                TilingMessageLine(message, TilingPink, Modifier.fillMaxWidth())
+            AnimatedVisibility(
+                visible = actionError != null,
+                enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                exit = fadeOut(tween(140)) + shrinkVertically(tween(160))
+            ) {
+                TilingMessageLine(actionError.orEmpty(), TilingPink, Modifier.fillMaxWidth())
             }
-            backgroundError?.let { message ->
+            AnimatedVisibility(
+                visible = backgroundError != null,
+                enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                exit = fadeOut(tween(140)) + shrinkVertically(tween(160))
+            ) {
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TilingMessageLine(message, TilingPink, Modifier.weight(1f))
+                    TilingMessageLine(backgroundError.orEmpty(), TilingPink, Modifier.weight(1f))
                     TextButton(onClick = dismissBackgroundError) {
                         Text("Закрыть", color = TilingMint, fontSize = 12.sp)
                     }
@@ -299,20 +323,31 @@ private fun TilingWaybar(
         ) {
             TilingTabOrder.forEach { item ->
                 val selected = item == tab
+                val tabBg by animateColorAsState(
+                    if (selected) TilingMint else Color(0x14FFFFFF),
+                    tween(180),
+                    label = "waybarTabBg"
+                )
+                val tabBorder by animateColorAsState(
+                    if (selected) TilingMint else Color(0x1FFFFFFF),
+                    tween(180),
+                    label = "waybarTabBorder"
+                )
+                val tabText by animateColorAsState(
+                    if (selected) TilingBgTop else TilingMuted,
+                    tween(180),
+                    label = "waybarTabText"
+                )
                 Text(
                     text = item.label,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                    color = if (selected) TilingBgTop else TilingMuted,
+                    color = tabText,
                     modifier = Modifier
                         .clip(RoundedCornerShape(7.dp))
-                        .background(if (selected) TilingMint else Color(0x14FFFFFF))
-                        .border(
-                            1.dp,
-                            if (selected) TilingMint else Color(0x1FFFFFFF),
-                            RoundedCornerShape(7.dp)
-                        )
+                        .background(tabBg)
+                        .border(1.dp, tabBorder, RoundedCornerShape(7.dp))
                         .clickable { onTabChange(item) }
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 )
@@ -323,18 +358,28 @@ private fun TilingWaybar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            TilingStatusPill(if (apiOnline) "● api" else "○ api", if (apiOnline) TilingMint else TilingPink)
+            val apiColor by animateColorAsState(
+                if (apiOnline) TilingMint else TilingPink,
+                tween(250),
+                label = "waybarApiColor"
+            )
+            TilingStatusPill(if (apiOnline) "● api" else "○ api", apiColor)
             TilingStatusPill("▤ ${formatBytes(cacheBytes)}", TilingIce)
             val nowText = when {
                 playback.title.isBlank() -> "⏹ idle"
                 playback.isPlaying -> "▶ ${playback.title}"
                 else -> "⏸ ${playback.title}"
             }
+            val nowColor by animateColorAsState(
+                if (playback.isPlaying) TilingMint else TilingMuted,
+                tween(250),
+                label = "waybarNowColor"
+            )
             Text(
                 text = nowText,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.sp,
-                color = if (playback.isPlaying) TilingMint else TilingMuted,
+                color = nowColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -424,6 +469,16 @@ private fun TilingPlayerTile(
     val progress = if (playback.durationMs > 0L) {
         (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress,
+        animationSpec = tween(400, easing = LinearEasing),
+        label = "playerProgress"
+    )
+    val playerBorder by animateColorAsState(
+        if (playback.isPlaying) TilingMint.copy(alpha = 0.65f) else TilingBorder,
+        tween(300),
+        label = "playerBorder"
+    )
     val shape = RoundedCornerShape(12.dp)
 
     Column(
@@ -433,7 +488,7 @@ private fun TilingPlayerTile(
             .background(TilingTile)
             .border(
                 1.dp,
-                if (playback.isPlaying) TilingMint.copy(alpha = 0.65f) else TilingBorder,
+                playerBorder,
                 shape
             )
             .padding(12.dp),
@@ -489,10 +544,10 @@ private fun TilingPlayerTile(
                         .clip(RoundedCornerShape(2.dp))
                         .background(Color(0x22FFFFFF))
                 ) {
-                    if (progress > 0f) {
+                    if (animatedProgress > 0f) {
                         Box(
                             Modifier
-                                .fillMaxWidth(progress)
+                                .fillMaxWidth(animatedProgress)
                                 .height(4.dp)
                                 .background(OnyxAccent)
                         )
@@ -866,14 +921,24 @@ private fun TilingTrackRow(
 ) {
     val downloaded = track.localPath?.let(::File)?.isFile == true
     val shape = RoundedCornerShape(7.dp)
+    val rowBg by animateColorAsState(
+        if (current) TilingMint.copy(alpha = 0.16f) else Color.Transparent,
+        tween(200),
+        label = "trackRowBg"
+    )
+    val rowBorder by animateColorAsState(
+        if (current) TilingMint.copy(alpha = 0.5f) else Color.Transparent,
+        tween(200),
+        label = "trackRowBorder"
+    )
     Row(
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (current) TilingMint.copy(alpha = 0.16f) else Color.Transparent)
+            .background(rowBg)
             .border(
                 if (current) 1.dp else 0.dp,
-                if (current) TilingMint.copy(alpha = 0.5f) else Color.Transparent,
+                rowBorder,
                 shape
             )
             .clickable(onClick = onPlay)
@@ -1305,20 +1370,26 @@ internal fun TilingNowPlayingScreen(
                             .border(1.dp, TilingBorder, RoundedCornerShape(10.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (artwork != null) {
-                            AsyncImage(
-                                model = artwork,
-                                contentDescription = "Обложка $title",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Icon(
-                                Icons.Filled.Album,
-                                null,
-                                tint = TilingMint,
-                                modifier = Modifier.size(96.dp)
-                            )
+                        Crossfade(
+                            targetState = artwork,
+                            animationSpec = tween(260),
+                            label = "nowPlayingArtwork"
+                        ) { art ->
+                            if (art != null) {
+                                AsyncImage(
+                                    model = art,
+                                    contentDescription = "Обложка $title",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Filled.Album,
+                                    null,
+                                    tint = TilingMint,
+                                    modifier = Modifier.size(96.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -1595,11 +1666,21 @@ private fun TilingStyleOption(
     modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(10.dp)
+    val optionBg by animateColorAsState(
+        if (selected) TilingMint.copy(alpha = 0.12f) else Color(0x660A0D11),
+        tween(200),
+        label = "styleOptionBg"
+    )
+    val optionBorder by animateColorAsState(
+        if (selected) TilingMint else TilingBorder,
+        tween(200),
+        label = "styleOptionBorder"
+    )
     Column(
         modifier
             .clip(shape)
-            .background(if (selected) TilingMint.copy(alpha = 0.12f) else Color(0x660A0D11))
-            .border(1.dp, if (selected) TilingMint else TilingBorder, shape)
+            .background(optionBg)
+            .border(1.dp, optionBorder, shape)
             .clickable(onClick = onSelect)
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
