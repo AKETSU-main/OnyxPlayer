@@ -1583,16 +1583,17 @@ private fun TilingSettingsScreen(
 ) {
     val shape = RoundedCornerShape(12.dp)
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
+                .weight(1f)
                 .clip(shape)
                 .background(TilingTile)
                 .border(1.dp, TilingBorder, shape)
-                .padding(12.dp)
+                .padding(14.dp)
         ) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -1602,33 +1603,33 @@ private fun TilingSettingsScreen(
                 Text(
                     "[ ui.style ]",
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     color = TilingMint
                 )
                 Text(
                     "config://onyx/ui",
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 8.sp,
+                    fontSize = 9.5.sp,
                     color = TilingMuted
                 )
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Modifier.fillMaxWidth().weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 TilingStyleOption(
                     style = UiStyle.Standard,
                     selected = uiStyle == UiStyle.Standard,
                     onSelect = { onSelectStyle(UiStyle.Standard) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
                 TilingStyleOption(
                     style = UiStyle.Tiling,
                     selected = uiStyle == UiStyle.Tiling,
                     onSelect = { onSelectStyle(UiStyle.Tiling) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
             }
         }
@@ -1639,19 +1640,19 @@ private fun TilingSettingsScreen(
                 .clip(shape)
                 .background(TilingTile)
                 .border(1.dp, TilingBorder, shape)
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
                 "// стиль применяется мгновенно и сохраняется между запусками",
                 fontFamily = FontFamily.Monospace,
-                fontSize = 9.5.sp,
+                fontSize = 11.sp,
                 color = TilingMuted
             )
             Text(
                 "// active: ${uiStyle.storageKey}",
                 fontFamily = FontFamily.Monospace,
-                fontSize = 9.5.sp,
+                fontSize = 11.sp,
                 color = TilingMint
             )
         }
@@ -1682,10 +1683,10 @@ private fun TilingStyleOption(
             .background(optionBg)
             .border(1.dp, optionBorder, shape)
             .clickable(onClick = onSelect)
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        StylePreview(style = style, modifier = Modifier.fillMaxWidth().height(92.dp))
+        StylePreview(style = style, modifier = Modifier.fillMaxWidth().weight(1f))
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1694,7 +1695,7 @@ private fun TilingStyleOption(
             Text(
                 text = style.title,
                 fontFamily = FontFamily.SansSerif,
-                fontSize = 11.5.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (selected) TilingMint else TilingText,
                 maxLines = 1,
@@ -1705,20 +1706,20 @@ private fun TilingStyleOption(
                 Text(
                     "ACTIVE",
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 7.sp,
+                    fontSize = 8.sp,
                     fontWeight = FontWeight.Bold,
                     color = TilingBgTop,
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
                         .background(TilingMint)
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
             }
         }
         Text(
             text = style.description,
             fontFamily = FontFamily.Monospace,
-            fontSize = 8.sp,
+            fontSize = 10.sp,
             color = TilingMuted,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
