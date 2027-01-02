@@ -33,6 +33,7 @@ import java.util.concurrent.ConcurrentHashMap
 class TdLibEngine(context: Context) {
     private val appContext = context.applicationContext
     private val secretStore = SecretStore(appContext)
+    private val libraryStore = LibraryStore(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val requests = ConcurrentHashMap<String, CompletableDeferred<JSONObject>>()
     private val outgoing = Channel<String>(Channel.UNLIMITED)
@@ -407,33 +408,82 @@ class TdLibEngine(context: Context) {
         profileName = displayName.ifBlank { "Telegram" }
         val avatarFile = user.optJSONObject("profile_photo")
             ?.optJSONObject("small")
-            ?.optJSONObject("file")
+            ?.let { photo -> photo.optJSONObject("photo") ?: photo.optJSONObject("file") }
         val avatarId = avatarFile?.optInt("id")?.takeIf { it > 0 }
         val avatarLocal = avatarFile?.optJSONObject("local")
-        val avatarPath = if (avatarLocal?.optBoolean("is_downloading_completed") == true) {
-            avatarLocal.optString("path").takeIf(String::isNotBlank)
+        val tdlibPath = if (avatarLocal?.optBoolean("is_downloading_completed") == true) {
+            avatarLocal.optString("path").takeIf { it.isNotBlank() && File(it).isFile }
         } else {
             null
+        }
+        val cachedPath = avatarId?.let { libraryStore.avatarCachePath(it) }
+        val resolvedPath = when {
+            cachedPath != null -> cachedPath
+            avatarId != null && tdlibPath != null -> runCatching {
+                libraryStore.saveAvatarCache(avatarId, tdlibPath)
+            }.getOrNull() ?: tdlibPath
+            else -> null
         }
         _profile.value = ProfileInfo(
             name = profileName,
             username = user.optString("username"),
             avatarFileId = avatarId,
-            avatarPath = avatarPath
+            avatarPath = resolvedPath
         )
-        if (avatarId != null && avatarPath == null) {
-            send(
-                JSONObject()
-                    .put("@type", "downloadFile")
-                    .put("file_id", avatarId)
-                    .put("priority", 32)
-                    .put("offset", 0)
-                    .put("limit", 0)
-                    .put("synchronous", false)
-            )
+        if (avatarId != null && resolvedPath == null) {
+            requestAvatarDownload(avatarId)
         }
         _state.value = TelegramState.LoadingProfile
         refreshProfileMusic()
+    }
+
+    fun ensureAvatarDownloaded() {
+        val current = _profile.value
+        val avatarId = current.avatarFileId ?: return
+        if (current.avatarPath?.let(::File)?.isFile == true) return
+        val cached = libraryStore.avatarCachePath(avatarId)
+        if (cached != null) {
+            _profile.value = current.copy(avatarPath = cached)
+            return
+        }
+        requestAvatarDownload(avatarId)
+    }
+
+    private fun requestAvatarDownload(avatarId: Int) {
+        scope.launch {
+            try {
+                val file = call(
+                    JSONObject()
+                        .put("@type", "downloadFile")
+                        .put("file_id", avatarId)
+                        .put("priority", 32)
+                        .put("offset", 0)
+                        .put("limit", 0)
+                        .put("synchronous", false)
+                )
+                val local = file.optJSONObject("local")
+                val path = local?.optString("path")?.takeIf {
+                    local.optBoolean("is_downloading_completed") && it.isNotBlank() && File(it).isFile
+                }
+                if (path != null) cacheAvatar(avatarId, path)
+            } catch (error: TdLibRequestException) {
+                _backgroundError.value = error.message
+            } catch (error: TimeoutCancellationException) {
+                _backgroundError.value = "Timed out while downloading profile photo"
+            }
+        }
+    }
+
+    private fun cacheAvatar(fileId: Int, sourcePath: String) {
+        val current = _profile.value
+        if (current.avatarFileId != fileId) return
+        val cached = libraryStore.avatarCachePath(fileId)
+        val resolved = cached ?: runCatching {
+            libraryStore.saveAvatarCache(fileId, sourcePath)
+        }.getOrNull() ?: sourcePath
+        if (current.avatarPath != resolved) {
+            _profile.value = current.copy(avatarPath = resolved)
+        }
     }
 
     private suspend fun requestCovers(tracks: List<AudioTrack>) {
@@ -457,8 +507,8 @@ class TdLibEngine(context: Context) {
         if (id < 0) return
         val local = file.optJSONObject("local") ?: return
         val path = local.optString("path").takeIf { local.optBoolean("is_downloading_completed") && it.isNotBlank() }
-        if (id == _profile.value.avatarFileId && path != null && _profile.value.avatarPath != path) {
-            _profile.value = _profile.value.copy(avatarPath = path)
+        if (id == _profile.value.avatarFileId && path != null) {
+            cacheAvatar(id, path)
         }
         var completedAudio = false
         _tracks.value = _tracks.value.map { track ->

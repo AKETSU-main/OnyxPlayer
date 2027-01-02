@@ -24,6 +24,9 @@ class LibraryStore(context: Context) {
 
     @Synchronized
     fun setBannerColor(argb: Int): ProfileBanner {
+        preferences.getString("banner_image", null)?.let { path ->
+            File(path).delete()
+        }
         File(filesDir, "profile_banner").delete()
         check(
             preferences.edit()
@@ -36,7 +39,8 @@ class LibraryStore(context: Context) {
 
     @Synchronized
     fun saveBannerImage(input: InputStream): ProfileBanner {
-        val file = File(filesDir, "profile_banner")
+        val previous = preferences.getString("banner_image", null)
+        val file = File(filesDir, "profile_banner_${System.currentTimeMillis()}")
         val temp = File(filesDir, "profile_banner.tmp")
         temp.outputStream().use { output -> input.copyTo(output) }
         if (file.exists()) file.delete()
@@ -44,7 +48,48 @@ class LibraryStore(context: Context) {
         check(preferences.edit().putString("banner_image", file.absolutePath).commit()) {
             "Unable to persist banner image"
         }
+        if (previous != null && previous != file.absolutePath) {
+            File(previous).delete()
+        }
         return ProfileBanner.Image(file.absolutePath)
+    }
+
+    @Synchronized
+    fun avatarCachePath(fileId: Int?): String? {
+        val path = preferences.getString("avatar_cache_path", null) ?: return null
+        val cachedId = preferences.getInt("avatar_file_id", 0)
+        if (fileId != null && cachedId != fileId) return null
+        return path.takeIf { File(it).isFile }
+    }
+
+    @Synchronized
+    fun saveAvatarCache(fileId: Int, sourcePath: String): String? {
+        val source = File(sourcePath)
+        if (!source.isFile) return null
+        val previous = preferences.getString("avatar_cache_path", null)
+        val target = File(filesDir, "profile_avatar_${System.currentTimeMillis()}")
+        val temp = File(filesDir, "profile_avatar.tmp")
+        try {
+            source.inputStream().use { input ->
+                temp.outputStream().use { output -> input.copyTo(output) }
+            }
+            if (target.exists()) target.delete()
+            check(temp.renameTo(target)) { "Unable to persist avatar image" }
+            check(
+                preferences.edit()
+                    .putString("avatar_cache_path", target.absolutePath)
+                    .putInt("avatar_file_id", fileId)
+                    .commit()
+            ) { "Unable to persist avatar image" }
+        } catch (error: Exception) {
+            temp.delete()
+            target.delete()
+            throw error
+        }
+        if (previous != null && previous != target.absolutePath) {
+            File(previous).delete()
+        }
+        return target.absolutePath
     }
 
     @Synchronized

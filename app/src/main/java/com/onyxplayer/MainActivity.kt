@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Close
@@ -91,7 +93,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -411,6 +415,10 @@ private fun LibraryScreen(
         }
     }
 
+    LaunchedEffect(tab) {
+        if (tab == LibraryTab.Profile) app.telegram.ensureAvatarDownloaded()
+    }
+
     LaunchedEffect(pendingPlayFileId, visibleTracks, controller, shuffle) {
         if (pendingPlayFileId < 0 || controller == null) return@LaunchedEffect
         val selectedIndex = visibleTracks.indexOfFirst { it.fileId == pendingPlayFileId }
@@ -599,18 +607,76 @@ private fun LibraryScreen(
                     }
                 }
 
-                OutlinedTextField(
+                BasicTextField(
                     value = query,
                     onValueChange = { query = it },
                     singleLine = true,
-                    leadingIcon = { Icon(Icons.Filled.Search, null) },
-                    placeholder = { Text("Поиск по названию или исполнителю") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp)
+                    textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                    cursorBrush = SolidColor(Lavender),
+                    modifier = Modifier.fillMaxWidth().height(42.dp),
+                    decorationBox = { inner ->
+                        Row(
+                            Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(SurfaceDark)
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Filled.Search,
+                                null,
+                                tint = Muted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                if (query.isEmpty()) {
+                                    Text("Поиск", color = Muted, fontSize = 14.sp)
+                                }
+                                inner()
+                            }
+                        }
+                    }
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${visibleTracks.size} треков", color = Muted, modifier = Modifier.weight(1f))
+                    val progress = downloadAllProgress
+                    Text(
+                        if (progress != null) "Скачано ${progress.first} из ${progress.second}"
+                        else "${visibleTracks.size} треков",
+                        color = Muted,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (visibleTracks.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                downloadAllProgress = 0 to visibleTracks.size
+                                scope.launch {
+                                    setActionError(null)
+                                    try {
+                                        app.telegram.downloadAll(visibleTracks) { completed, total ->
+                                            downloadAllProgress = completed to total
+                                        }
+                                    } catch (error: Exception) {
+                                        setActionError(error.message ?: "Не удалось скачать все треки")
+                                    } finally {
+                                        downloadAllProgress = null
+                                    }
+                                }
+                            },
+                            enabled = downloadAllProgress == null
+                        ) {
+                            if (progress != null) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(Icons.Filled.Download, contentDescription = "Скачать все", tint = Lavender)
+                            }
+                        }
+                    }
                     Box {
                         IconButton(onClick = { sortMenu = true }) {
                             Icon(Icons.Filled.Sort, contentDescription = "Сортировка", tint = Lavender)
@@ -650,42 +716,6 @@ private fun LibraryScreen(
                             contentDescription = "Перемешать",
                             tint = if (shuffle) Color(0xFF9ADCC8) else Lavender
                         )
-                    }
-                }
-
-                if (visibleTracks.isNotEmpty()) {
-                    OutlinedButton(
-                        onClick = {
-                            downloadAllProgress = 0 to visibleTracks.size
-                            scope.launch {
-                                setActionError(null)
-                                try {
-                                    app.telegram.downloadAll(visibleTracks) { completed, total ->
-                                        downloadAllProgress = completed to total
-                                    }
-                                } catch (error: Exception) {
-                                    setActionError(error.message ?: "Не удалось скачать все треки")
-                                } finally {
-                                    downloadAllProgress = null
-                                }
-                            }
-                        },
-                        enabled = downloadAllProgress == null,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                    ) {
-                        val progress = downloadAllProgress
-                        if (progress != null) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Скачано ${progress.first} из ${progress.second}")
-                        } else {
-                            Icon(Icons.Filled.Download, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Скачать все")
-                        }
                     }
                 }
 
@@ -1122,34 +1152,36 @@ private fun ProfileContent(
             .verticalScroll(rememberScrollState())
             .padding(bottom = 16.dp)
     ) {
-        Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(24.dp))) {
-            when (val current = banner) {
-                is ProfileBanner.Image -> AsyncImage(
-                    model = Uri.fromFile(File(current.path)),
-                    contentDescription = "Баннер профиля",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                is ProfileBanner.Color -> Box(
-                    Modifier.fillMaxSize().background(Color(current.argb))
-                )
+        Box(Modifier.fillMaxWidth().height(170.dp)) {
+            Box(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp))) {
+                when (val current = banner) {
+                    is ProfileBanner.Image -> AsyncImage(
+                        model = Uri.fromFile(File(current.path)),
+                        contentDescription = "Баннер профиля",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    is ProfileBanner.Color -> Box(
+                        Modifier.fillMaxSize().background(Color(current.argb))
+                    )
+                }
+                TextButton(
+                    onClick = { bannerDialog = true },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                ) {
+                    Icon(Icons.Filled.Image, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Баннер")
+                }
             }
-            TextButton(
-                onClick = { bannerDialog = true },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
-            ) {
-                Icon(Icons.Filled.Image, null)
-                Spacer(Modifier.width(6.dp))
-                Text("Баннер")
-            }
-        }
-
-        Row(
-            Modifier.fillMaxWidth().padding(top = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
             Box(
-                Modifier.size(76.dp).clip(CircleShape).background(SurfaceRaised),
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 16.dp, bottom = 14.dp)
+                    .size(84.dp)
+                    .clip(CircleShape)
+                    .background(SurfaceRaised)
+                    .border(3.dp, Color.White, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 val avatarPath = profile.avatarPath
@@ -1158,23 +1190,24 @@ private fun ProfileContent(
                         model = Uri.fromFile(File(avatarPath)),
                         contentDescription = "Аватар профиля",
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().clip(CircleShape)
+                        modifier = Modifier.fillMaxSize()
                     )
                 } else {
                     Icon(Icons.Filled.Person, null, tint = Lavender, modifier = Modifier.size(40.dp))
                 }
             }
-            Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                Text(
-                    profile.name,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (profile.username.isNotBlank()) {
-                    Text("@${profile.username}", color = Muted, fontSize = 14.sp)
-                }
+        }
+
+        Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            Text(
+                profile.name,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (profile.username.isNotBlank()) {
+                Text("@${profile.username}", color = Muted, fontSize = 14.sp)
             }
         }
 
