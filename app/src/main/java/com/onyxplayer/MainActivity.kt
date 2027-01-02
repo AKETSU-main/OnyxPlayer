@@ -24,14 +24,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistPlay
@@ -65,6 +69,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -78,6 +84,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -364,8 +371,13 @@ private fun LibraryScreen(
     var playlists by remember { mutableStateOf(app.library.playlists()) }
     var favorites by remember { mutableStateOf(app.library.favorites()) }
     var selectedPlaylist by remember { mutableStateOf<String?>(null) }
+    var playlistMenuFor by remember { mutableStateOf<String?>(null) }
+    var renamePlaylist by remember { mutableStateOf<String?>(null) }
+    var deletePlaylist by remember { mutableStateOf<String?>(null) }
     var shuffle by remember { mutableStateOf(false) }
     var pendingPlayFileId by remember { mutableIntStateOf(-1) }
+    var downloadAllProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var nowPlayingOpen by remember { mutableStateOf(false) }
 
     val visibleTracks = remember(tracks, tab, query, sort, favorites, playlists, selectedPlaylist) {
         val source = when (tab) {
@@ -405,7 +417,7 @@ private fun LibraryScreen(
         containerColor = Ink,
         bottomBar = {
             Column {
-                PlayerBar(controller)
+                PlayerBar(controller, onOpenNowPlaying = { nowPlayingOpen = true })
                 NavigationBar(containerColor = SurfaceDark) {
                     NavigationBarItem(
                         selected = tab == LibraryTab.Music,
@@ -493,6 +505,30 @@ private fun LibraryScreen(
                                         Text(playlist, fontWeight = FontWeight.SemiBold)
                                         Text("${playlists[playlist].orEmpty().size} треков", color = Muted, fontSize = 13.sp)
                                     }
+                                    Box {
+                                        IconButton(onClick = { playlistMenuFor = playlist }) {
+                                            Icon(Icons.Filled.MoreVert, "Действия с плейлистом", tint = Muted)
+                                        }
+                                        DropdownMenu(
+                                            expanded = playlistMenuFor == playlist,
+                                            onDismissRequest = { playlistMenuFor = null }
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("Переименовать") },
+                                                onClick = {
+                                                    playlistMenuFor = null
+                                                    renamePlaylist = playlist
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Удалить") },
+                                                onClick = {
+                                                    playlistMenuFor = null
+                                                    deletePlaylist = playlist
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -500,9 +536,35 @@ private fun LibraryScreen(
                 }
             } else {
                 if (selectedPlaylist != null) {
-                    TextButton(onClick = { selectedPlaylist = null }) {
-                        Icon(Icons.Filled.ArrowBack, null)
-                        Text("Все плейлисты")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { selectedPlaylist = null }, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Filled.ArrowBack, null)
+                            Text("Все плейлисты")
+                        }
+                        Box {
+                            IconButton(onClick = { playlistMenuFor = selectedPlaylist }) {
+                                Icon(Icons.Filled.MoreVert, "Действия с плейлистом", tint = Muted)
+                            }
+                            DropdownMenu(
+                                expanded = playlistMenuFor == selectedPlaylist,
+                                onDismissRequest = { playlistMenuFor = null }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Переименовать") },
+                                    onClick = {
+                                        playlistMenuFor = null
+                                        renamePlaylist = selectedPlaylist
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Удалить") },
+                                    onClick = {
+                                        playlistMenuFor = null
+                                        deletePlaylist = selectedPlaylist
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -560,6 +622,42 @@ private fun LibraryScreen(
                     }
                 }
 
+                if (visibleTracks.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = {
+                            downloadAllProgress = 0 to visibleTracks.size
+                            scope.launch {
+                                setActionError(null)
+                                try {
+                                    app.telegram.downloadAll(visibleTracks) { completed, total ->
+                                        downloadAllProgress = completed to total
+                                    }
+                                } catch (error: Exception) {
+                                    setActionError(error.message ?: "Не удалось скачать все треки")
+                                } finally {
+                                    downloadAllProgress = null
+                                }
+                            }
+                        },
+                        enabled = downloadAllProgress == null,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    ) {
+                        val progress = downloadAllProgress
+                        if (progress != null) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Скачано ${progress.first} из ${progress.second}")
+                        } else {
+                            Icon(Icons.Filled.Download, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Скачать все")
+                        }
+                    }
+                }
+
                 if (tab == LibraryTab.Music && profileAudioLoadResult != null) {
                     val loadResult = profileAudioLoadResult
                     val resultText = when {
@@ -605,6 +703,15 @@ private fun LibraryScreen(
                                     favorites = app.library.toggleFavorite(track.fileId)
                                 },
                                 onAddToPlaylist = { playlistDialogTrack = track },
+                                onRemoveFromPlaylist = selectedPlaylist?.let { playlist ->
+                                    {
+                                        try {
+                                            playlists = app.library.removeFromPlaylist(playlist, track.fileId)
+                                        } catch (error: Exception) {
+                                            setActionError(error.message ?: "Не удалось удалить трек из плейлиста")
+                                        }
+                                    }
+                                },
                                 onPlay = {
                                     val path = track.localPath?.takeIf { File(it).isFile }
                                     if (path != null) {
@@ -713,6 +820,66 @@ private fun LibraryScreen(
             }
         )
     }
+
+    renamePlaylist?.let { playlist ->
+        var name by remember(playlist) { mutableStateOf(playlist) }
+        AlertDialog(
+            onDismissRequest = { renamePlaylist = null },
+            title = { Text("Переименовать плейлист") },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Название") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    try {
+                        playlists = app.library.renamePlaylist(playlist, name)
+                        if (selectedPlaylist == playlist) selectedPlaylist = name.trim()
+                        renamePlaylist = null
+                    } catch (error: Exception) {
+                        setActionError(error.message ?: "Не удалось переименовать плейлист")
+                    }
+                }) { Text("Сохранить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamePlaylist = null }) { Text("Отмена") }
+            }
+        )
+    }
+
+    deletePlaylist?.let { playlist ->
+        AlertDialog(
+            onDismissRequest = { deletePlaylist = null },
+            title = { Text("Удалить плейлист?") },
+            text = { Text("Плейлист «$playlist» будет удалён. Треки в библиотеке останутся.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    try {
+                        playlists = app.library.deletePlaylist(playlist)
+                        if (selectedPlaylist == playlist) selectedPlaylist = null
+                        deletePlaylist = null
+                    } catch (error: Exception) {
+                        setActionError(error.message ?: "Не удалось удалить плейлист")
+                    }
+                }) { Text("Удалить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletePlaylist = null }) { Text("Отмена") }
+            }
+        )
+    }
+
+    if (nowPlayingOpen) {
+        NowPlayingScreen(
+            tracks = tracks,
+            controller = controller,
+            onDismiss = { nowPlayingOpen = false }
+        )
+    }
 }
 
 private fun playQueue(
@@ -752,6 +919,7 @@ private fun TrackRow(
     favorite: Boolean,
     onFavorite: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    onRemoveFromPlaylist: (() -> Unit)? = null,
     onPlay: () -> Unit
 ) {
     val downloaded = track.localPath?.let(::File)?.isFile == true
@@ -798,8 +966,14 @@ private fun TrackRow(
                 tint = if (favorite) Color(0xFFFF8A80) else Muted
             )
         }
-        IconButton(onClick = onAddToPlaylist) {
-            Icon(Icons.Filled.Add, contentDescription = "Добавить в плейлист", tint = Muted)
+        if (onRemoveFromPlaylist != null) {
+            IconButton(onClick = onRemoveFromPlaylist) {
+                Icon(Icons.Filled.DeleteOutline, contentDescription = "Удалить из плейлиста", tint = Muted)
+            }
+        } else {
+            IconButton(onClick = onAddToPlaylist) {
+                Icon(Icons.Filled.Add, contentDescription = "Добавить в плейлист", tint = Muted)
+            }
         }
         IconButton(onClick = onPlay) {
             Icon(
@@ -815,7 +989,7 @@ private fun TrackRow(
 }
 
 @Composable
-private fun PlayerBar(controller: MediaController?) {
+private fun PlayerBar(controller: MediaController?, onOpenNowPlaying: () -> Unit) {
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -839,7 +1013,7 @@ private fun PlayerBar(controller: MediaController?) {
         Modifier.fillMaxWidth().background(SurfaceDark).padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).clickable(onClick = onOpenNowPlaying)) {
                 Text(currentTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                 Text(controller.mediaMetadata.artist?.toString().orEmpty(), color = Muted, fontSize = 12.sp)
             }
@@ -874,6 +1048,177 @@ private fun PlayerBar(controller: MediaController?) {
                 onValueChangeFinished = { controller.seekTo(position); dragging = false },
                 valueRange = 0f..duration.toFloat()
             )
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingScreen(
+    tracks: List<AudioTrack>,
+    controller: MediaController?,
+    onDismiss: () -> Unit
+) {
+    var currentFileId by remember { mutableIntStateOf(-1) }
+    var position by remember { mutableLongStateOf(0L) }
+    var duration by remember { mutableLongStateOf(0L) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var shuffleEnabled by remember { mutableStateOf(false) }
+    var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
+    var dragging by remember { mutableStateOf(false) }
+
+    LaunchedEffect(controller) {
+        while (controller != null) {
+            currentFileId = controller.currentMediaItem?.mediaId?.toIntOrNull() ?: -1
+            if (!dragging) position = controller.currentPosition.coerceAtLeast(0L)
+            duration = controller.duration.coerceAtLeast(0L)
+            isPlaying = controller.isPlaying
+            shuffleEnabled = controller.shuffleModeEnabled
+            repeatMode = controller.repeatMode
+            delay(400)
+        }
+    }
+
+    val currentTrack = tracks.firstOrNull { it.fileId == currentFileId }
+    val currentTitle = currentTrack?.displayTitle
+        ?: controller?.mediaMetadata?.title?.toString().orEmpty().ifBlank { "Ничего не играет" }
+    val currentArtist = currentTrack?.displayArtist
+        ?: controller?.mediaMetadata?.artist?.toString().orEmpty()
+    val artwork = currentTrack?.coverPath?.let { Uri.fromFile(File(it)) }
+        ?: controller?.mediaMetadata?.artworkUri
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(Modifier.fillMaxSize(), color = Ink) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.KeyboardArrowDown, "Свернуть плеер", tint = Muted)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("Сейчас играет", color = Muted, fontSize = 14.sp)
+                        Text("Музыка профиля", fontWeight = FontWeight.SemiBold)
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.Close, "Закрыть плеер", tint = Muted)
+                    }
+                }
+
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(vertical = 20.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(SurfaceRaised),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (artwork != null) {
+                        AsyncImage(
+                            model = artwork,
+                            contentDescription = "Обложка $currentTitle",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Icon(Icons.Filled.Album, null, tint = Lavender, modifier = Modifier.size(88.dp))
+                    }
+                }
+
+                Column {
+                    Text(
+                        currentTitle,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        currentArtist,
+                        color = Muted,
+                        fontSize = 18.sp,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+                    )
+                }
+
+                Slider(
+                    value = if (duration > 0L) position.coerceIn(0L, duration).toFloat() else 0f,
+                    onValueChange = {
+                        dragging = true
+                        position = it.toLong()
+                    },
+                    onValueChangeFinished = {
+                        controller?.seekTo(position)
+                        dragging = false
+                    },
+                    valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
+                    enabled = controller != null && duration > 0L
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(formatDuration((position / 1000).toInt()), color = Muted, fontSize = 13.sp)
+                    Text(formatDuration((duration / 1000).toInt()), color = Muted, fontSize = 13.sp)
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = {
+                        shuffleEnabled = !shuffleEnabled
+                        controller?.shuffleModeEnabled = shuffleEnabled
+                    }) {
+                        Icon(
+                            Icons.Filled.Shuffle,
+                            "Перемешать",
+                            tint = if (shuffleEnabled) Lavender else Muted
+                        )
+                    }
+                    IconButton(
+                        onClick = { controller?.seekToPreviousMediaItem() },
+                        enabled = controller?.hasPreviousMediaItem() == true
+                    ) {
+                        Icon(Icons.Filled.SkipPrevious, "Предыдущий трек", tint = Lavender)
+                    }
+                    IconButton(
+                        onClick = { if (isPlaying) controller?.pause() else controller?.play() },
+                        modifier = Modifier.size(76.dp)
+                    ) {
+                        Icon(
+                            if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            if (isPlaying) "Пауза" else "Воспроизвести",
+                            tint = Lavender,
+                            modifier = Modifier.size(54.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { controller?.seekToNextMediaItem() },
+                        enabled = controller?.hasNextMediaItem() == true
+                    ) {
+                        Icon(Icons.Filled.SkipNext, "Следующий трек", tint = Lavender)
+                    }
+                    IconButton(onClick = {
+                        repeatMode = when (repeatMode) {
+                            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                            else -> Player.REPEAT_MODE_OFF
+                        }
+                        controller?.repeatMode = repeatMode
+                    }) {
+                        Icon(
+                            if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                            "Режим повтора",
+                            tint = if (repeatMode == Player.REPEAT_MODE_OFF) Muted else Lavender
+                        )
+                    }
+                }
+            }
         }
     }
 }

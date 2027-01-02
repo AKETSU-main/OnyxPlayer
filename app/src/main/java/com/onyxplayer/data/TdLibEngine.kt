@@ -14,6 +14,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -37,6 +38,7 @@ class TdLibEngine(context: Context) {
     private val outgoing = Channel<String>(Channel.UNLIMITED)
     private val authorizationUpdates = Channel<JSONObject>(Channel.UNLIMITED)
     private val cacheOptimizer = Mutex()
+    private val bulkDownloadLock = Mutex()
 
     private val _state = MutableStateFlow<TelegramState>(TelegramState.Checking)
     val state: StateFlow<TelegramState> = _state.asStateFlow()
@@ -63,6 +65,9 @@ class TdLibEngine(context: Context) {
 
     @Volatile
     private var initialized = false
+
+    @Volatile
+    private var bulkDownloadInProgress = false
 
     fun start() {
         if (initialized) return
@@ -227,8 +232,38 @@ class TdLibEngine(context: Context) {
         handleFileUpdate(file)
     }
 
+    suspend fun downloadAll(tracks: List<AudioTrack>, onProgress: (Int, Int) -> Unit) {
+        bulkDownloadLock.withLock {
+            bulkDownloadInProgress = true
+            try {
+                val requestedTracks = tracks.distinctBy(AudioTrack::fileId)
+                if (requestedTracks.isEmpty()) {
+                    onProgress(0, 0)
+                    return
+                }
+                onProgress(0, requestedTracks.size)
+                requestedTracks.forEach { track ->
+                    if (track.localPath?.let(::File)?.isFile != true) download(track)
+                }
+                withTimeout(BULK_DOWNLOAD_TIMEOUT_MILLIS) {
+                    this@TdLibEngine.tracks.first { currentTracks ->
+                        val tracksById = currentTracks.associateBy(AudioTrack::fileId)
+                        val completed = requestedTracks.count { track ->
+                            tracksById[track.fileId]?.localPath?.let(::File)?.isFile == true
+                        }
+                        onProgress(completed, requestedTracks.size)
+                        completed == requestedTracks.size
+                    }
+                }
+            } finally {
+                bulkDownloadInProgress = false
+            }
+        }
+    }
+
     suspend fun optimizeCache(maxBytes: Long = DEFAULT_AUDIO_CACHE_BYTES) {
         cacheOptimizer.withLock {
+            if (bulkDownloadInProgress) return@withLock
             call(
                 JSONObject()
                     .put("@type", "optimizeStorage")
@@ -394,7 +429,7 @@ class TdLibEngine(context: Context) {
                 else -> track
             }
         }
-        if (completedAudio) {
+        if (completedAudio && !bulkDownloadInProgress) {
             scope.launch {
                 try {
                     optimizeCache()
@@ -478,6 +513,7 @@ class TdLibEngine(context: Context) {
     companion object {
         const val DEFAULT_AUDIO_CACHE_BYTES = 512L * 1024L * 1024L
         private const val PROFILE_AUDIO_PAGE_SIZE = 100
+        private const val BULK_DOWNLOAD_TIMEOUT_MILLIS = 6 * 60 * 60 * 1000L
         private const val CACHE_TTL_SECONDS = 30 * 24 * 60 * 60
         private const val CACHE_IMMUNITY_SECONDS = 5 * 60
     }
